@@ -15,6 +15,14 @@ public final class AppModel {
         public var isLoading = true
     }
 
+    /// The comment a draft answers.
+    public struct Reply: Equatable {
+        /// Starts the thread; Jira has no replies to replies.
+        let parentID: String
+        public let author: String
+        public let avatar: URL?
+    }
+
     public enum Tab: String, Sendable { case notices, work }
 
     public private(set) var phase = Phase.starting
@@ -42,6 +50,9 @@ public final class AppModel {
     private var drafts: [CommentSlot: String] = [:]
     private var sending: Set<CommentSlot> = []
     private var sendErrors: [CommentSlot: String] = [:]
+    private var mentions: [CommentSlot: Mentions] = [:]
+    @ObservationIgnored private var mentionHistory: [CommentSlot: MentionHistory] = [:]
+    private var replies: [CommentSlot: Reply] = [:]
     private var edits: [CommentSlot: Edit] = [:]
     private var editErrors: [CommentSlot: String] = [:]
 
@@ -61,8 +72,9 @@ public final class AppModel {
     @ObservationIgnored private var pendingRead: Notice.ID?
     @ObservationIgnored private var projects: [String]?
     @ObservationIgnored private var running: (text: String, session: Int, task: Task<Void, Never>)?
-    @ObservationIgnored private var isRefreshing = false
-    @ObservationIgnored private var isLoadingWork = false
+    public private(set) var isRefreshing = false
+    public private(set) var isLoadingWork = false
+    public private(set) var isMarkingAll = false
     @ObservationIgnored private var looksAgain = false
     @ObservationIgnored private var labels: [String]?
     /// Changes with every login, so an answer to an earlier one is dropped.
@@ -101,7 +113,7 @@ public final class AppModel {
     public func connect(_ client: JiraClient) {
         stop()
         self.client = client
-        session += 1; inboxFailures = 0; isRefreshing = false; isLoadingWork = false
+        session += 1; inboxFailures = 0; isRefreshing = false; isLoadingWork = false; isMarkingAll = false
         cloudID = nil; seen = [:]; readHere = [:]; quietUntil = .distantPast; pendingRead = nil
         notices = []; selectedID = nil; open = nil
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
@@ -273,6 +285,62 @@ public final class AppModel {
         }
     }
 
+    public var canMarkAll: Bool { cloudID != nil && !usesFallback && !isMarkingAll && (unreadCount > 0 || hasMoreUnread) }
+
+    /// Marks read all that had arrived when this was asked for, also those the list doesn't hold.
+    /// What arrives meanwhile stays unread.
+    public func markAllRead() async {
+        guard canMarkAll, let client, let cloudID else { return }
+        isMarkingAll = true
+        let session = session, asked = Date.now
+        defer { if session == self.session { isMarkingAll = false } }
+        // First all of them, then the marks: marking moves the pages.
+        var left = notices.filter { !$0.isRead }.map(\.id), known = Set(left), undated = 0
+        var failure: Error?
+        do {
+            var cursor: String?, cursors: Set<String> = []
+            repeat {
+                let page = try await client.unread(cloudID: cloudID, after: cursor)
+                guard session == self.session else { return }
+                for item in page.items where !known.contains(item.id) {
+                    guard let date = item.date else { undated += 1; continue }
+                    if date <= asked { known.insert(item.id); left.append(item.id) }
+                }
+                cursor = page.next
+                if let cursor, !cursors.insert(cursor).inserted { throw JiraError.badResponse }
+            } while cursor != nil
+            while !left.isEmpty {
+                let batch = Array(left.prefix(JiraClient.feedSize))
+                setRead(true, Set(batch))
+                do {
+                    try await client.markRead(batch, cloudID: cloudID)
+                } catch {
+                    if session == self.session { setRead(false, Set(batch)) }
+                    throw error
+                }
+                guard session == self.session else { return }
+                left.removeFirst(batch.count)
+            }
+            // They may have come after the button was pressed.
+            if undated > 0 { throw JiraError.api("온 때를 알 수 없는 \(undated)개는 안 읽음으로 두었습니다.") }
+        } catch {
+            guard session == self.session else { return }
+            if case JiraError.rateLimited(let wait) = error { quietUntil = Date.now.addingTimeInterval(wait) }
+            failure = error
+        }
+        await refresh()
+        if session == self.session, let failure { listError = "모두 읽음으로 바꾸지 못했습니다. \(failure.localizedDescription)" }
+    }
+
+    private func setRead(_ isRead: Bool, _ ids: Set<Notice.ID>) {
+        for id in ids { readHere[id] = isRead ? .now : nil }
+        notices = notices.map { notice in
+            var notice = notice
+            if ids.contains(notice.id) { notice.isRead = isRead }
+            return notice
+        }
+    }
+
     public func openIssue(_ link: IssueLink) {
         // Following a link leaves the notice, so the list doesn't point at another issue than the one shown.
         if selected?.issue?.key != link.key { selectedID = nil }
@@ -418,22 +486,63 @@ public final class AppModel {
     private func slot(_ key: String) -> CommentSlot { CommentSlot(account: client?.account ?? "", key: key) }
 
     public func draft(_ key: String) -> String { drafts[slot(key)] ?? "" }
-    public func setDraft(_ text: String, for key: String) { drafts[slot(key)] = text.isEmpty ? nil : text }
+    /// What is being sent stays as it is, with its mentions and the comment it answers, until Jira has answered.
+    public func setDraft(_ text: String, for key: String) {
+        guard !isSending(key) else { return }
+        drafts[slot(key)] = text.isEmpty ? nil : text
+        if text.isEmpty { mentions[slot(key)] = nil }
+    }
     public func isSending(_ key: String) -> Bool { sending.contains(slot(key)) }
     public func sendError(_ key: String) -> String? { sendErrors[slot(key)] }
     public func canSend(_ key: String) -> Bool { !isSending(key) && !draft(key).allSatisfy(\.isWhitespace) }
 
+    public func reply(_ key: String) -> Reply? { replies[slot(key)] }
+    public func cancelReply(_ key: String) { if !isSending(key) { replies[slot(key)] = nil } }
+
+    /// The next comment on the open issue answers this one.
+    public func startReply(to id: String) {
+        guard let open, !isSending(open.link.key), let comments = open.comments?.comments, let comment = comments.first(where: { $0.id == id }) else { return }
+        replies[slot(open.link.key)] = Reply(parentID: CommentThread.root(of: comment, in: comments), author: comment.author, avatar: comment.avatar)
+    }
+
+    /// The name now stands at this place of the draft, in UTF-16.
+    public func mention(_ person: Choice, at location: Int, in key: String) {
+        if !isSending(key) { mentions[slot(key), default: Mentions()].add(person, at: location) }
+    }
+
+    /// Tells every change of the draft's text, so mentions keep their places.
+    public func edited(_ old: NSRange, length: Int, in key: String) {
+        if !isSending(key) { mentions[slot(key)]?.edit(old, length: length) }
+    }
+
+    /// Call when a change of the draft is complete.
+    public func rememberMentions(_ key: String) {
+        mentionHistory[slot(key), default: MentionHistory()].remember(mentions[slot(key)]?.current(in: draft(key)) ?? Mentions(), for: draft(key))
+    }
+
+    /// Call when undo or redo has changed the draft.
+    public func recallMentions(_ key: String) {
+        if !isSending(key) { mentions[slot(key)] = mentionHistory[slot(key)]?.mentions(for: draft(key)) }
+    }
+
+    public func mentionRanges(_ key: String) -> [NSRange] { mentions[slot(key)]?.ranges(in: draft(key)) ?? [] }
+
+    public func mentionable(_ name: String, in key: String) async throws -> [Choice] {
+        guard let client else { return [] }
+        return try await client.mentionable(name, in: key)
+    }
+
     public func sendComment(to key: String) async {
         guard canSend(key), let client else { return }
-        let slot = slot(key), text = draft(key)
+        let slot = slot(key), text = draft(key), reply = replies[slot]
         sending.insert(slot)
         sendErrors[slot] = nil
         defer { sending.remove(slot) }
         do {
-            let id = try await client.addComment(text, to: key)
-            // Text typed while it was being sent stays.
-            if drafts[slot] == text { drafts[slot] = nil }
-            if self.client?.account == slot.account, open?.link.key == key { open?.focus = id; reloadIssue() }
+            let posted = try await client.addComment(text, to: key, mentions: mentions[slot] ?? Mentions(), parentID: reply?.parentID)
+            drafts[slot] = nil; mentions[slot] = nil; mentionHistory[slot] = nil; replies[slot] = nil
+            if let reply, posted.parentID != reply.parentID { sendErrors[slot] = "올라갔지만 Jira가 답글이 아닌 새 댓글로 저장했습니다." }
+            if self.client?.account == slot.account, open?.link.key == key { open?.focus = posted.id; reloadIssue() }
         } catch {
             sendErrors[slot] = error.localizedDescription
         }

@@ -56,7 +56,7 @@ import Testing
 
     @Test func postsAComment() async throws {
         transport.on("POST /rest/api/3/issue/AB-1/comment", 201, #"{"id":"99"}"#)
-        #expect(try await client(transport).addComment("안녕", to: "AB-1") == "99")
+        #expect(try await client(transport).addComment("안녕", to: "AB-1").id == "99")
         let request = try #require(transport.requests("POST /rest/api/3/issue/AB-1/comment").first)
         #expect((FakeTransport.body(request)["body"] as? [String: Any])?["type"] as? String == "doc")
     }

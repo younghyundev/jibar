@@ -7,6 +7,15 @@ import Foundation
 /// and loads nothing but this site's images, which the app fetches with the token.
 public enum IssuePage {
     public static let imageScheme = "jira-image"
+    static let actionScheme = "jira-app"
+
+    /// What the links under a comment ask for. A link to the same in a colleague's text does no more than that.
+    public enum Action: Equatable, Sendable { case reply(String), react(String) }
+
+    public static func action(_ url: URL) -> Action? {
+        guard let match = url.absoluteString.wholeMatch(of: /jira-app:(reply|react)\/([0-9]+)/) else { return nil }
+        return match.output.1 == "reply" ? .reply(String(match.output.2)) : .react(String(match.output.2))
+    }
 
     public struct Page: Equatable, Sendable {
         public let html: String
@@ -23,11 +32,16 @@ public enum IssuePage {
         let description = issue.description.html.isEmpty ? "<p class=\"empty\">설명이 없습니다.</p>" : ""
         let older = comments.olderCount > 0
             ? "<p class=\"empty\">이전 댓글 \(comments.olderCount)개는 브라우저에서 볼 수 있습니다.</p>" : ""
+        func avatar(_ comment: Comment) -> String {
+            if let source = comment.avatar.flatMap(AvatarURL.onPage) { return "<img class=\"avatar\" alt=\"\" src=\"\(HTML.escape(source))\">" }
+            return "<span class=\"avatar\" aria-hidden=\"true\">\(HTML.escape(String(comment.author.prefix(1))))</span>"
+        }
         func article(_ comment: Comment) -> String {
             """
             <article id="comment-\(HTML.escape(comment.id))" class="comment\(comment.id == focus ? " focus" : "")">
-            <header><b>\(HTML.escape(comment.author))</b> <time>\(HTML.escape(format(comment.created)))\(comment.edited ? " · 수정됨" : "")</time></header>
+            <header>\(avatar(comment))<b>\(HTML.escape(comment.author))</b> <time>\(HTML.escape(format(comment.created)))\(comment.edited ? " · 수정됨" : "")</time></header>
             \(body(comment.body))
+            <footer><a href="\(actionScheme):reply/\(HTML.escape(comment.id))">답글</a><a href="\(actionScheme):react/\(HTML.escape(comment.id))" title="이모지 반응은 브라우저에서 답니다">웹에서 이모지 달기</a></footer>
             </article>
             """
         }
@@ -37,7 +51,7 @@ public enum IssuePage {
         }.joined()
         let html = """
         <!doctype html><html lang="ko"><head><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
         <h1 class="title">\(HTML.escape(issue.summary))</h1>
         <section>\(description)\(body(issue.description))</section>
@@ -158,6 +172,8 @@ public enum IssuePage {
     .title { margin: 0 0 20px; text-wrap: pretty; }
     .thread { padding: 12px 0; } .thread + .thread { border-top: 1px solid var(--border); } .thread > .empty { margin: 0; }
     .comment { padding: 4px 0; display: flow-root; } .replies { margin: 8px 0 0 8px; padding-left: 20px; border-left: 2px solid var(--border); } .replies .comment + .comment { margin-top: 8px; }
+    .avatar { display: inline-block; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; vertical-align: middle; background: var(--neutral); color: var(--subtle); font-size: 12px; line-height: 24px; text-align: center; }
+    footer { display: flex; gap: 16px; margin-top: 4px; font-size: 12px; } footer a { color: var(--subtle); text-decoration: none; } footer a:hover { text-decoration: underline; }
     .focus { margin: 0 -12px; padding: 8px 12px; background: var(--chosen); border-radius: 8px; }
     """
 }

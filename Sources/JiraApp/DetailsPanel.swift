@@ -31,12 +31,12 @@ struct DetailsPanel: View {
 
     @ViewBuilder private var people: some View {
         Row("담당자") {
-            PickerButton(text: details.assignee?.name, canEdit: canEdit(.assignee)) { close in
+            PickerButton(text: details.assignee?.name, person: details.assignee, canEdit: canEdit(.assignee)) { close in
                 PersonPicker(chosen: details.assignee, allowsNone: true, find: { try await model.people($0, assignableTo: issue.key) }) { close(); save(.assignee($0)) }
             }
         }
         Row("보고자") {
-            PickerButton(text: details.reporter?.name, canEdit: canEdit(.reporter)) { close in
+            PickerButton(text: details.reporter?.name, person: details.reporter, canEdit: canEdit(.reporter)) { close in
                 PersonPicker(chosen: details.reporter, allowsNone: false, find: { try await model.people($0, assignableTo: nil) }) { person in
                     close()
                     if let person { save(.reporter(person)) }
@@ -126,9 +126,19 @@ private extension View {
 
 private struct Value: View {
     let text: String?
+    var person: Choice?
+    var canEdit = false
 
     var body: some View {
-        Text(text ?? "없음").foregroundStyle(text == nil ? .secondary : .primary).multilineTextAlignment(.leading).valueShape()
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if let person { Avatar(name: person.name, url: person.avatar) }
+            Text(text ?? "없음").foregroundStyle(text == nil ? .secondary : .primary).multilineTextAlignment(.leading)
+            if canEdit {
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+        .valueShape()
     }
 }
 
@@ -174,7 +184,7 @@ private struct ChoiceMenu: View {
                     let isOn = chosen.contains { $0.id == item.id }
                     Toggle(item.name, isOn: Binding(get: { isOn }, set: { change(item, $0) })).disabled(keepsLast && isOn && chosen.count == 1)
                 }
-            } label: { Value(text: text) }
+            } label: { Value(text: text, canEdit: true) }
                 .menuStyle(.button).buttonStyle(ValueStyle()).menuIndicator(.hidden)
         } else {
             Value(text: text)
@@ -185,17 +195,18 @@ private struct ChoiceMenu: View {
 /// A value that opens a small window to change it.
 private struct PickerButton<Content: View>: View {
     let text: String?
+    var person: Choice?
     let canEdit: Bool
     @ViewBuilder let content: (_ close: @escaping () -> Void) -> Content
     @State private var isOpen = false
 
     var body: some View {
         if canEdit {
-            Button { isOpen = true } label: { Value(text: text) }
+            Button { isOpen = true } label: { Value(text: text, person: person, canEdit: true) }
                 .buttonStyle(ValueStyle())
                 .popover(isPresented: $isOpen, arrowEdge: .leading) { content { isOpen = false } }
         } else {
-            Value(text: text)
+            Value(text: text, person: person)
         }
     }
 }
@@ -245,7 +256,7 @@ private struct PersonPicker: View {
         PickerList(text: $name, prompt: "이름", note: error ?? (people?.isEmpty == true ? "찾은 사람이 없습니다" : nil), isLoading: people == nil && error == nil) {
             if allowsNone, name.isEmpty, chosen != nil { PickerRow(name: "담당자 없음", isOn: false) { choose(nil) } }
             ForEach(people ?? []) { person in
-                PickerRow(name: person.name, isOn: person.id == chosen?.id) { choose(person) }
+                PickerRow(name: person.name, person: person, note: person.note(among: people ?? []), isOn: person.id == chosen?.id) { choose(person) }
             }
             .disabled(answered != name).opacity(answered != name ? 0.4 : 1)
         }
@@ -304,6 +315,8 @@ private struct PickerList<Rows: View>: View {
 
 private struct PickerRow: View {
     let name: String
+    var person: Choice?
+    var note: String?
     let isOn: Bool
     let choose: () -> Void
 
@@ -311,7 +324,9 @@ private struct PickerRow: View {
         Button(action: choose) {
             HStack(spacing: 4) {
                 Image(systemName: "checkmark").opacity(isOn ? 1 : 0).accessibilityHidden(true)
+                if let person { Avatar(name: person.name, url: person.avatar, size: 20) }
                 Text(name).lineLimit(1)
+                if let note { Text(note).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
             }
             .valueShape()
         }

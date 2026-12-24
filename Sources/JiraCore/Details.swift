@@ -5,7 +5,20 @@ public struct Choice: Hashable, Sendable, Identifiable {
     public let id: String
     public let name: String
 
-    public init(id: String, name: String) { self.id = id; self.name = name }
+    /// Of a person, where Jira tells them.
+    public let avatar: URL?
+    public let email: String?
+
+    public init(id: String, name: String, avatar: URL? = nil, email: String? = nil) { self.id = id; self.name = name; self.avatar = avatar; self.email = email }
+
+    /// Lists differ in what they tell about the same one.
+    public static func == (one: Choice, other: Choice) -> Bool { one.id == other.id && one.name == other.name }
+    public func hash(into hasher: inout Hasher) { hasher.combine(id); hasher.combine(name) }
+
+    /// Tells this person from others of the same name in a list.
+    public func note(among others: [Choice]) -> String? {
+        others.contains { $0.id != id && $0.name == name } ? email ?? "계정 …\(id.suffix(4))" : nil
+    }
 }
 
 /// A step the issue's workflow offers now.
@@ -147,7 +160,8 @@ extension Details {
 
     static func person(_ value: Any?) -> Choice? {
         guard let item = value as? Object, let id = item["accountId"] as? String else { return nil }
-        return Choice(id: id, name: item["displayName"] as? String ?? "알 수 없는 사용자")
+        return Choice(id: id, name: item["displayName"] as? String ?? "알 수 없는 사용자",
+                      avatar: AvatarURL.make((item["avatarUrls"] as? Object)?["48x48"] as? String), email: item["emailAddress"] as? String)
     }
 
     private static func hit(_ item: Object) -> Hit? {

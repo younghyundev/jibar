@@ -50,7 +50,7 @@ public struct JiraClient: Sendable {
         fragment Item on InfluentsNotificationHeadItem {
           headNotification {
             notificationId timestamp readState
-            content { message url bodyItems { document { format data } } entity { title } actor { displayName } }
+            content { message url bodyItems { document { format data } } entity { title } actor { displayName avatarURL } }
           }
         }
         """
@@ -60,6 +60,24 @@ public struct JiraClient: Sendable {
         let notices = (recent.nodes + unread.nodes).map { notice($0.headNotification) }.filter { ids.insert($0.id).inserted }
         return Inbox(notices: notices.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) },
                      hasMoreUnread: unread.pageInfo?.hasNextPage ?? false)
+    }
+
+    /// One page of what is unread, and where the next one starts.
+    public func unread(cloudID: String, after cursor: String?) async throws -> (items: [(id: Notice.ID, date: Date?)], next: String?) {
+        let query = """
+        query JiraAppUnread($first: Int, $after: String, $site: String) {
+          notifications {
+            unread: notificationFeed(flat: true, first: $first, after: $after, filter: { readStateFilter: unread }, collabContextRoutingAri: $site) {
+              pageInfo { hasNextPage endCursor } nodes { headNotification { notificationId timestamp } }
+            }
+          }
+        }
+        """
+        let data: UnreadData = try await graphQL("JiraAppUnread", query, ["first": Self.feedSize, "after": cursor ?? NSNull(), "site": Self.ari(cloudID)])
+        guard let feed = data.notifications?.unread else { throw JiraError.badResponse }
+        let more = feed.pageInfo?.hasNextPage == true
+        guard !more || feed.pageInfo?.endCursor != nil else { throw JiraError.badResponse }
+        return (feed.nodes.map { ($0.headNotification.notificationId, JiraDate.parse($0.headNotification.timestamp)) }, more ? feed.pageInfo?.endCursor : nil)
     }
 
     public func markRead(_ ids: [String], cloudID: String) async throws {
@@ -93,7 +111,7 @@ public struct JiraClient: Sendable {
             .filter { $0.format == "ADF" }.compactMap { $0.data.flatMap(ADF.plainText(json:)) }.first
         return Notice(id: item.notificationId, source: .inbox, date: JiraDate.parse(item.timestamp),
                       isRead: item.readState == "read", message: item.content.message ?? "",
-                      actor: item.content.actor?.displayName, title: item.content.entity?.title ?? "(제목 없음)",
+                      actor: item.content.actor?.displayName, avatar: AvatarURL.make(item.content.actor?.avatarURL), title: item.content.entity?.title ?? "(제목 없음)",
                       excerpt: excerpt, url: url, issue: url.flatMap(site.issueLink))
     }
 
@@ -169,30 +187,42 @@ public struct JiraClient: Sendable {
         let reply = try decode(CommentsReply.self, data)
         let raw = Self.object(data)?["comments"] as? [[String: Any]] ?? []
         let comments = zip(reply.comments, raw).map { item, object in
-            Comment(id: item.id, author: item.author?.displayName ?? "알 수 없는 사용자", created: JiraDate.parse(item.created),
+            Comment(id: item.id, author: item.author?.displayName ?? "알 수 없는 사용자",
+                    avatar: AvatarURL.make(item.author?.avatarUrls?["48x48"]), created: JiraDate.parse(item.created),
                     edited: item.updated != nil && item.updated != item.created,
                     body: .make(document: object["body"], rendered: item.renderedBody, site: site),
-                    // A number, though the comments' own IDs are strings.
-                    parentID: (object["parentId"] as? NSNumber)?.stringValue ?? object["parentId"] as? String)
+                    parentID: Self.parentID(object))
         }
         return CommentPage(comments: comments.reversed(), total: reply.total)
     }
 
-    /// Returns the new comment's ID. Throws `.unconfirmed` when Jira may have saved it without us hearing so.
-    public func addComment(_ text: String, to key: String) async throws -> String {
-        guard let body = ADF.document(from: text) else { throw JiraError.api("댓글이 비어 있습니다.") }
+    public struct Posted: Equatable, Sendable {
+        public let id: String
+        public let parentID: String?
+    }
+
+    /// Throws `.unconfirmed` when Jira may have saved it without us hearing so. Jira's documentation doesn't
+    /// mention `parentId`, so a reply is one only if the answer says so.
+    public func addComment(_ text: String, to key: String, mentions: Mentions = Mentions(), parentID: String? = nil) async throws -> Posted {
+        guard let body = ADF.document(from: text, mentions: mentions) else { throw JiraError.api("댓글이 비어 있습니다.") }
+        var content: [String: Any] = ["body": body]
+        if let parentID { content["parentId"] = Int(parentID) ?? parentID }
         var request = request("rest/api/3/issue/\(key)/comment")
         request.httpMethod = "POST"
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["body": body])
-        struct Created: Decodable { let id: String }
+        request.httpBody = try JSONSerialization.data(withJSONObject: content)
         let data: Data
         do {
             data = try await send(request, isWrite: true)
         } catch JiraError.server {
             throw JiraError.unconfirmed
         }
-        guard let created = try? JSONDecoder().decode(Created.self, from: data) else { throw JiraError.unconfirmed }
-        return created.id
+        guard let created = Self.object(data), let id = created["id"] as? String else { throw JiraError.unconfirmed }
+        return Posted(id: id, parentID: Self.parentID(created))
+    }
+
+    /// A number, though the comments' own IDs are strings.
+    private static func parentID(_ comment: [String: Any]) -> String? {
+        (comment["parentId"] as? NSNumber)?.stringValue ?? comment["parentId"] as? String
     }
 
     // MARK: Details
@@ -215,9 +245,18 @@ public struct JiraClient: Sendable {
 
     /// People whose name matches; for the assignee only those the issue can be given to.
     public func people(_ name: String, assignableTo key: String?) async throws -> [Choice] {
+        try await people(name, at: key == nil ? "user/search" : "user/assignable/search", key: key)
+    }
+
+    /// People who can see the issue. Jira lists them only for a name; before one is typed, those it can be given to stand in.
+    public func mentionable(_ name: String, in key: String) async throws -> [Choice] {
+        try await people(name, at: name.isEmpty ? "user/assignable/search" : "user/viewissue/search", key: key)
+    }
+
+    private func people(_ name: String, at path: String, key: String?) async throws -> [Choice] {
         var query = ["query": name, "maxResults": "30"]
         query["issueKey"] = key
-        let data = try await send(request(key == nil ? "rest/api/3/user/search" : "rest/api/3/user/assignable/search", query: query))
+        let data = try await send(request("rest/api/3/\(path)", query: query))
         guard let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { throw JiraError.badResponse }
         return list.filter { $0["active"] as? Bool != false && $0["accountType"] as? String ?? "atlassian" == "atlassian" }.compactMap(Details.person)
     }
@@ -308,10 +347,17 @@ private struct MarkData: Decodable {
     struct Notifications: Decodable {}
     let notifications: Notifications?
 }
+private struct UnreadData: Decodable {
+    struct Notifications: Decodable { let unread: Feed? }
+    struct Feed: Decodable { let nodes: [Node]; let pageInfo: InboxData.PageInfo? }
+    struct Node: Decodable { let headNotification: Item }
+    struct Item: Decodable { let notificationId: String; let timestamp: String? }
+    let notifications: Notifications?
+}
 private struct InboxData: Decodable {
     struct Notifications: Decodable { let recent: Feed?; let unread: Feed? }
     struct Feed: Decodable { let nodes: [Node]; let pageInfo: PageInfo? }
-    struct PageInfo: Decodable { let hasNextPage: Bool? }
+    struct PageInfo: Decodable { let hasNextPage: Bool?; let endCursor: String? }
     struct Node: Decodable { let headNotification: InboxItem }
     let notifications: Notifications?
 }
@@ -324,7 +370,7 @@ private struct InboxItem: Decodable {
     struct Entity: Decodable { let title: String? }
     let notificationId: String; let timestamp: String?; let readState: String?; let content: Content
 }
-private struct Person: Decodable { let displayName: String? }
+private struct Person: Decodable { let displayName: String?; let avatarURL: String?; let avatarUrls: [String: String]? }
 private struct Named: Decodable { let name: String? }
 private struct Status: Decodable {
     struct Category: Decodable { let key: String? }

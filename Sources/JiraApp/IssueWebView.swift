@@ -9,6 +9,7 @@ struct IssueWebView: NSViewRepresentable {
     let client: JiraClient
     let zoom: Double
     let openIssue: (IssueLink) -> Void
+    let act: (IssuePage.Action) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -17,6 +18,7 @@ struct IssueWebView: NSViewRepresentable {
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: IssuePage.imageScheme)
+        configuration.setURLSchemeHandler(context.coordinator, forURLScheme: AvatarURL.scheme)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.underPageBackgroundColor = .textBackgroundColor
@@ -46,7 +48,7 @@ struct IssueWebView: NSViewRepresentable {
                 return action.navigationType == .other && action.request.url == parent?.client.site.url ? .allow : .cancel
             }
             if let url = action.request.url {
-                if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
+                if let action = IssuePage.action(url) { parent?.act(action) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
             }
             return .cancel
         }
@@ -66,7 +68,13 @@ struct IssueWebView: NSViewRepresentable {
             let id = ObjectIdentifier(task)
             images[id] = Task {
                 do {
-                    let (data, type) = try await client.image(url)
+                    let (data, type): (Data, String)
+                    if url.scheme == AvatarURL.scheme {
+                        guard let real = AvatarURL.real(url), let picture = await AvatarStore.shared.picture(real) else { throw URLError(.resourceUnavailable) }
+                        (data, type) = (picture.data, picture.type)
+                    } else {
+                        (data, type) = try await client.image(url)
+                    }
                     // WebKit throws if a stopped task is answered.
                     guard images.removeValue(forKey: id) != nil else { return }
                     task.didReceive(URLResponse(url: url, mimeType: type, expectedContentLength: data.count, textEncodingName: nil))

@@ -53,6 +53,8 @@ struct MenuPanel: View {
             Text(model.listError ?? (model.usesFallback ? "알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다" : model.hasMoreUnread ? "안 읽은 알림을 더 불러오는 중…" : "안 읽은 알림이 없습니다"))
                 .foregroundStyle(.secondary).padding(16)
         } else {
+            MarkAllBar(model: model).padding(.horizontal, 12).padding(.vertical, 8)
+            Divider()
             rows(height: CGFloat(unread.count) * 88) {
                 ForEach(unread) { notice in
                     MenuRow { model.tab = .notices; model.select(notice.id); show() } label: { NoticeRow(notice: notice) }
@@ -91,7 +93,31 @@ struct MenuPanel: View {
     }
 }
 
-private struct IconButton: View {
+/// Asks once more in its own place: a dialog would close the menu bar's window.
+struct MarkAllBar: View {
+    let model: AppModel
+    @State private var isAsking = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if model.isMarkingAll {
+                ProgressView().controlSize(.small)
+                Text("읽음으로 바꾸는 중…").foregroundStyle(.secondary)
+            } else if isAsking, model.canMarkAll {
+                Text("\(model.unreadText ?? "")개를 모두 읽음으로 바꿀까요?").fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("취소") { isAsking = false }
+                Button("바꾸기") { isAsking = false; Task { await model.markAllRead() } }.buttonStyle(.borderedProminent)
+            } else if model.canMarkAll {
+                Spacer(minLength: 0)
+                Button("모두 읽음", systemImage: "checkmark.circle") { isAsking = true }.buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+        }
+        .scaledFont(12)
+    }
+}
+
+struct IconButton: View {
     let name: String
     let icon: String
     let action: () -> Void

@@ -12,15 +12,16 @@ public struct Notice: Identifiable, Equatable, Sendable {
     public var isRead: Bool
     public let message: String
     public let actor: String?
+    public var avatar: URL?
     public let title: String
     public let excerpt: String?
     public let url: URL?
     public let issue: IssueLink?
 
-    public init(id: String, source: Source, date: Date?, isRead: Bool, message: String, actor: String?,
+    public init(id: String, source: Source, date: Date?, isRead: Bool, message: String, actor: String?, avatar: URL? = nil,
                 title: String, excerpt: String?, url: URL?, issue: IssueLink?) {
         self.id = id; self.source = source; self.date = date; self.isRead = isRead; self.message = message
-        self.actor = actor; self.title = title; self.excerpt = excerpt; self.url = url; self.issue = issue
+        self.actor = actor; self.avatar = avatar; self.title = title; self.excerpt = excerpt; self.url = url; self.issue = issue
     }
 }
 
@@ -47,6 +48,7 @@ public struct Issue: Equatable, Sendable {
 public struct Comment: Equatable, Sendable, Identifiable {
     public let id: String
     public let author: String
+    public var avatar: URL?
     public let created: Date?
     public let edited: Bool
     public let body: RichText

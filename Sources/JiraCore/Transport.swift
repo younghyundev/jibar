@@ -8,8 +8,10 @@ public protocol Transport: Sendable {
 
 public final class NetworkTransport: NSObject, Transport, URLSessionTaskDelegate {
     private let session: URLSession
+    private let mayRedirect: @Sendable (URL) -> Bool
 
-    public override init() {
+    public init(mayRedirect: @escaping @Sendable (URL) -> Bool = { _ in true }) {
+        self.mayRedirect = mayRedirect
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.httpShouldSetCookies = false
@@ -47,7 +49,8 @@ public final class NetworkTransport: NSObject, Transport, URLSessionTaskDelegate
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                            newRequest request: URLRequest) async -> URLRequest? {
-        Self.redirected(request, from: response.url, method: task.originalRequest?.httpMethod)
+        guard let url = request.url, mayRedirect(url) else { return nil }
+        return Self.redirected(request, from: response.url, method: task.originalRequest?.httpMethod)
     }
 
     /// Attachments redirect to a media host. The token must not follow them there, and a write

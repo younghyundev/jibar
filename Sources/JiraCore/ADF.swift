@@ -4,17 +4,31 @@ import Foundation
 public enum ADF {
     /// Plain text as a document: a blank line starts a paragraph, a line break stays one, URLs become links.
     /// Nil when there is nothing but white space.
-    public static func document(from text: String) -> [String: Any]? {
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        let paragraphs = lines.split { $0.allSatisfy(\.isWhitespace) }
+    public static func document(from text: String, mentions: Mentions = Mentions()) -> [String: Any]? {
+        var lines: [[Mentions.Piece]] = [[]]
+        for piece in mentions.pieces(of: text) {
+            guard case .text(let text) = piece else { lines[lines.count - 1].append(piece); continue }
+            for (index, part) in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").enumerated() {
+                if index > 0 { lines.append([]) }
+                if !part.isEmpty { lines[lines.count - 1].append(.text(part)) }
+            }
+        }
+        let paragraphs = lines.split { $0.allSatisfy { if case .text(let text) = $0 { text.allSatisfy(\.isWhitespace) } else { false } } }
         guard !paragraphs.isEmpty else { return nil }
         let content = paragraphs.map { lines -> [String: Any] in
             let inline = lines.enumerated().flatMap { index, line in
-                (index == 0 ? [] : [["type": "hardBreak"]]) + inlineNodes(line)
+                (index == 0 ? [] : [["type": "hardBreak"]]) + line.flatMap(nodes)
             }
             return ["type": "paragraph", "content": inline]
         }
         return ["type": "doc", "version": 1, "content": content]
+    }
+
+    private static func nodes(_ piece: Mentions.Piece) -> [[String: Any]] {
+        switch piece {
+        case .text(let text): inlineNodes(text)
+        case .person(let person): [["type": "mention", "attrs": ["id": person.id, "text": Mentions.token(person)]]]
+        }
     }
 
     private static func inlineNodes(_ line: String) -> [[String: Any]] {

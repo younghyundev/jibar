@@ -26,14 +26,19 @@ struct CommentThread: Equatable {
     let first: Comment?
     var replies: [Comment]
 
+    /// The comment the thread starts with; a reply to a reply belongs to the same one.
+    static func root(of comment: Comment, in comments: [Comment]) -> String {
+        root(of: comment, Dictionary(comments.map { ($0.id, $0.parentID) }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    private static func root(of comment: Comment, _ parents: [String: String?]) -> String {
+        var id = comment.id, seen: Set<String> = []
+        while seen.insert(id).inserted, let parent = parents[id] ?? nil { id = parent }
+        return id
+    }
+
     static func threads(_ comments: [Comment]) -> [CommentThread] {
         let parents = Dictionary(comments.map { ($0.id, $0.parentID) }, uniquingKeysWith: { first, _ in first })
-        /// The comment the thread starts with; a reply to a reply belongs to the same one.
-        func root(_ comment: Comment) -> String {
-            var id = comment.id, seen: Set<String> = []
-            while seen.insert(id).inserted, let parent = parents[id] ?? nil { id = parent }
-            return id
-        }
         var threads: [CommentThread] = [], places: [String: Int] = [:]
         for comment in comments where comment.parentID == nil {
             places[comment.id] = threads.count
@@ -42,7 +47,7 @@ struct CommentThread: Equatable {
         var older: [CommentThread] = []
         var olderPlaces: [String: Int] = [:]
         for comment in comments where comment.parentID != nil {
-            let id = root(comment)
+            let id = root(of: comment, parents)
             if let place = places[id] {
                 threads[place].replies.append(comment)
             } else if let place = olderPlaces[id] {

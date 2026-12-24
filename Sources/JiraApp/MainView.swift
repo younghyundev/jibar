@@ -42,7 +42,16 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             SearchField(model: model, isFocused: $isSearchFocused).padding(.horizontal, 12).padding(.vertical, 8)
             if model.query.allSatisfy(\.isWhitespace) {
-                TabPicker(tab: Binding(get: { model.tab }, set: { model.tab = $0 }), unread: model.unreadText).padding(.horizontal, 12).padding(.bottom, 8)
+                HStack(spacing: 4) {
+                    TabPicker(tab: Binding(get: { model.tab }, set: { model.tab = $0 }), unread: model.unreadText)
+                    if model.isRefreshing || model.isLoadingWork {
+                        ProgressView().controlSize(.small).frame(width: 32, height: 28).accessibilityLabel("새로고침하는 중")
+                    } else {
+                        IconButton(name: "목록 새로고침", icon: "arrow.clockwise", action: session.refreshList)
+                    }
+                }
+                .padding(.leading, 12).padding(.trailing, 8).padding(.bottom, 8)
+                if model.tab == .notices { MarkAllBar(model: model).padding(.horizontal, 12).padding(.bottom, 4) }
                 switch model.tab {
                 case .notices: NoticeList(model: model)
                 case .work: WorkList(model: model)
@@ -181,7 +190,8 @@ struct NoticeRow: View {
         HStack(alignment: .top, spacing: 8) {
             Circle().fill(notice.isRead ? .clear : .accentColor).frame(width: 8, height: 8).padding(.top, 4)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if let actor = notice.actor { Avatar(name: actor, url: notice.avatar) }
                     Text([notice.actor, notice.message].compactMap { $0 }.joined(separator: " "))
                         .scaledFont(12).foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 4)
@@ -246,7 +256,12 @@ struct DetailView: View {
             VStack(spacing: 0) {
                 if let issue = open.issue, let comments = open.comments, let client = model.client {
                     IssueWebView(page: IssuePage.page(issue: issue, comments: comments, focus: open.focus, site: client.site),
-                                 focus: open.focus, client: client, zoom: zoom, openIssue: model.openIssue)
+                                 focus: open.focus, client: client, zoom: zoom, openIssue: model.openIssue) { action in
+                        switch action {
+                        case .reply(let id): model.startReply(to: id)
+                        case .react(let id): openInBrowser(client.site.issueURL(issue.key).appending(queryItems: [URLQueryItem(name: "focusedCommentId", value: id)]))
+                        }
+                    }
                     Divider()
                     Composer(model: model, key: open.link.key).id(open.link.key)
                 } else if let error = open.error {
@@ -269,36 +284,6 @@ struct DetailView: View {
         } else {
             ContentUnavailableView("알림이나 작업을 선택하세요", systemImage: "bell")
         }
-    }
-}
-
-struct Composer: View {
-    let model: AppModel
-    let key: String
-
-    private var draft: Binding<String> { Binding(get: { model.draft(key) }, set: { model.setDraft($0, for: key) }) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let error = model.sendError(key) { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).font(.callout) }
-            HStack(alignment: .bottom) {
-                TextEditor(text: draft)
-                    .scaledFont(13).scrollContentBackground(.hidden).padding(8).frame(height: 80)
-                    .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
-                    .overlay(alignment: .topLeading) {
-                        if draft.wrappedValue.isEmpty {
-                            Text("댓글 쓰기").scaledFont(13).foregroundStyle(.secondary).padding(.leading, 13).padding(.top, 8).allowsHitTesting(false)
-                        }
-                    }
-                    .accessibilityLabel("댓글")
-                Button { Task { await model.sendComment(to: key) } } label: {
-                    Text(model.isSending(key) ? "보내는 중…" : "보내기").scaledFont(14, .medium).padding(.horizontal, 8).frame(minWidth: 64, minHeight: 28)
-                }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    .keyboardShortcut(.return, modifiers: .command).disabled(!model.canSend(key)).help("보내기 (⌘↩)")
-            }
-        }
-        .padding(.horizontal, 24).padding(.vertical, 12)
     }
 }
 

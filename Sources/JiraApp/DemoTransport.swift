@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import JiraCore
 
 /// `--demo`: made-up data, no network and no Keychain, to look at the screens.
@@ -13,7 +13,7 @@ struct DemoTransport: Transport {
                                    ("DEMO-3", "로그인 화면 문구 수정", "대기 중", "new"), ("DEMO-4", "알림 설정 화면", "작업 중", "indeterminate")].map {
             ["key": $0.0, "fields": ["summary": $0.1, "status": ["name": $0.2, "statusCategory": ["key": $0.3]], "updated": "2026-12-23T10:00:00.000+0900"]] as [String: Any]
         }]
-        case "search" where url.path().contains("/user/"): [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람"], ["accountId": "3", "displayName": "최바다"]]
+        case "search" where url.path().contains("/user/"): [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], ["accountId": "3", "displayName": "최바다"]]
         case "label": ["values": ["web", "app"]]
         case "tenant_info": ["cloudId": "demo"]
         case "graphql": inbox
@@ -26,7 +26,7 @@ struct DemoTransport: Transport {
         default: ["key": url.lastPathComponent, "fields": [
             "summary": "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "status": ["name": "작업 중", "statusCategory": ["key": "indeterminate"]],
             "issuetype": ["name": "작업"], "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
-            "reporter": ["accountId": "2", "displayName": "박가람"], "duedate": "2026-12-31", "labels": ["web"],
+            "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": "2026-12-31", "labels": ["web"],
             "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
             "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))],
             "editmeta": ["fields": ["assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]], "labels": ["operations": ["add", "remove"]],
@@ -52,10 +52,19 @@ struct DemoTransport: Transport {
     {"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"빈 칸보다 문구가 낫습니다."}]}]}]}
     """
 
-    func image(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) { throw URLError(.resourceUnavailable) }
+    func image(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        guard request.url?.absoluteString == Self.avatar, let bitmap = CGContext(data: nil, width: 48, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw URLError(.resourceUnavailable) }
+        bitmap.setFillColor(CGColor(red: 0.2, green: 0.55, blue: 0.5, alpha: 1)); bitmap.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        bitmap.setFillColor(CGColor(red: 0.95, green: 0.85, blue: 0.7, alpha: 1)); bitmap.fillEllipse(in: CGRect(x: 14, y: 18, width: 20, height: 20)); bitmap.fillEllipse(in: CGRect(x: 6, y: -18, width: 36, height: 32))
+        guard let picture = bitmap.makeImage(), let data = NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]) else { throw URLError(.resourceUnavailable) }
+        return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png"])!)
+    }
+
+    private static let avatar = "https://secure.gravatar.com/avatar/demo"
 
     private func comment(_ id: String, _ author: String, _ html: String, parent: Int? = nil) -> [String: Any] {
-        ["id": id, "parentId": parent as Any? ?? NSNull(), "author": ["displayName": author], "created": "2026-12-24T09:0\(id):00.000+0900", "renderedBody": html]
+        ["id": id, "parentId": parent as Any? ?? NSNull(), "author": ["displayName": author, "avatarUrls": author == "박가람" ? ["48x48": Self.avatar] : [:]], "created": "2026-12-24T09:0\(id):00.000+0900", "renderedBody": html]
     }
 
     private var inbox: [String: Any] {
@@ -66,7 +75,7 @@ struct DemoTransport: Transport {
             let document = "{\"type\":\"doc\",\"content\":[{\"type\":\"text\",\"text\":\"\(row.3)\"}]}"
             return ["headNotification": ["notificationId": "\(index)", "timestamp": "2026-12-24T0\(3 - index):00:00.000Z", "readState": row.4,
                 "content": ["message": row.1, "url": "https://demo.atlassian.net/browse/DEMO-\(index + 1)?focusedCommentId=1",
-                    "bodyItems": [["document": ["format": "ADF", "data": document]]], "entity": ["title": row.2], "actor": ["displayName": row.0]]]]
+                    "bodyItems": [["document": ["format": "ADF", "data": document]]], "entity": ["title": row.2], "actor": ["displayName": row.0, "avatarURL": row.0 == "박가람" ? Self.avatar : ""]]]]
         }
         return ["data": ["notifications": ["recent": ["nodes": nodes], "unread": ["nodes": []], "markNotificationsByIdsAsRead": "ok"]]]
     }

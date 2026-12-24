@@ -186,19 +186,34 @@ struct NoticeList: View {
 struct NoticeRow: View {
     let notice: Notice
 
+    @AppStorage(Zoom.key) private var zoom = 1.0
+    /// A longer name could push the title out of its two lines, the sooner the larger the text.
+    private var nameLimit: Int { Int(12 / max(1, zoom)) }
+
+    /// One text, so a long title goes on below the name.
+    private var headline: Text {
+        let title = Text(notice.title).foregroundStyle(.primary)
+        guard let actor = notice.actor else { return title }
+        let name = actor.count > nameLimit ? actor.prefix(nameLimit) + "…" : actor[...]
+        return Text(name).foregroundStyle(.secondary) + Text("  ") + title
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Circle().fill(notice.isRead ? .clear : .accentColor).frame(width: 8, height: 8).padding(.top, 4)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if let actor = notice.actor { Avatar(name: actor, url: notice.avatar) }
-                    Text([notice.actor, notice.message].compactMap { $0 }.joined(separator: " "))
-                        .scaledFont(12).foregroundStyle(.secondary).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let date = notice.date { Text(shortTime(date)).scaledFont(10).monospacedDigit().foregroundStyle(.secondary) }
+                    headline.scaledFont(13, notice.isRead ? .regular : .semibold).lineLimit(2)
+                        .accessibilityLabel([notice.actor, notice.title].compactMap { $0 }.joined(separator: ", "))
                 }
-                Text(notice.title).scaledFont(13, notice.isRead ? .regular : .semibold).foregroundStyle(.primary).lineLimit(2)
                 if let excerpt = notice.excerpt { Text(excerpt).scaledFont(12).foregroundStyle(.secondary).lineLimit(2) }
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(notice.message).scaledFont(11).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let date = notice.date { Text(shortTime(date)).scaledFont(10).monospacedDigit() }
+                }
+                .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)

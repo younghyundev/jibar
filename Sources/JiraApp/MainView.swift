@@ -22,7 +22,7 @@ struct MainView: View {
             NavigationSplitView {
                 Sidebar(session: session).navigationSplitViewColumnWidth(min: 220, ideal: 330, max: 560)
             } detail: {
-                DetailView(model: model)
+                DetailView(session: session)
             }
             .toolbar {
                 Button("새로고침", systemImage: "arrow.clockwise", action: session.reload).help("새로고침 (⌘R)")
@@ -227,7 +227,8 @@ struct NoticeRow: View {
 }
 
 struct DetailView: View {
-    let model: AppModel
+    let session: Session
+    private var model: AppModel { session.model }
     @AppStorage(Zoom.key) private var zoom = 1.0
     @AppStorage(DetailsPanel.shownKey) private var showsDetails = true
     @State private var width = CGFloat.infinity
@@ -249,7 +250,8 @@ struct DetailView: View {
         .navigationSubtitle(model.open?.issue.map { "\($0.key) · \($0.status)" } ?? "")
         .onChange(of: model.open?.link) { showsInstead = false }
             .toolbar {
-                if let open = model.open, let url = model.client?.site.issueURL(open.link.key) {
+                if let open = model.open, let url = session.openURL {
+                    CopyLinkButton(session: session).id(url)
                     Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.help("브라우저에서 열기")
                     Button("세부정보", systemImage: "sidebar.right") { if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() } }
                         .help((isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기" : "세부정보 보기").disabled(open.issue == nil)
@@ -317,6 +319,28 @@ struct NoteBar: View {
             Divider()
         }
         .background(.background)
+    }
+}
+
+private struct CopyLinkButton: View {
+    let session: Session
+    @State private var isDone = false
+    /// The copy the mark was last shown for.
+    @State private var shown: Int
+
+    init(session: Session) { self.session = session; _shown = State(initialValue: session.linkCopies) }
+
+    var body: some View {
+        Button(isDone ? "링크를 복사했습니다" : "링크 복사", systemImage: isDone ? "checkmark" : "link", action: session.copyLink)
+            .help("티켓 링크 복사 (⇧⌘C)")
+            // Also after the menu's command; a second copy shows the mark for its full time.
+            .task(id: session.linkCopies) {
+                guard session.linkCopies != shown else { return }
+                shown = session.linkCopies
+                isDone = true
+                try? await Task.sleep(for: .seconds(1.5))
+                if !Task.isCancelled { isDone = false }
+            }
     }
 }
 

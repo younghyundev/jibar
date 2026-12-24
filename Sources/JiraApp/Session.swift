@@ -12,6 +12,8 @@ final class Session {
     @ObservationIgnored private let transport: Transport = CommandLine.arguments.contains("--demo") ? DemoTransport() : NetworkTransport()
     /// Goes up when the search field should take the keyboard.
     var findRequests = 0
+    /// Goes up with every link copied.
+    private(set) var linkCopies = 0
     private static let siteKey = "site"
     private static let emailKey = "email"
     private static let bannerLimit = 3
@@ -69,6 +71,15 @@ final class Session {
             await model.refresh()
             if model.work != nil || model.tab == .work { await model.refreshWork() }
         }
+    }
+
+    /// The open issue's address on the web.
+    var openURL: URL? { model.open.flatMap { model.client?.site.issueURL($0.link.key) } }
+
+    func copyLink() {
+        guard let openURL else { return }
+        NSPasteboard.general.clearContents()
+        if NSPasteboard.general.setString(openURL.absoluteString, forType: .string) { linkCopies += 1 }
     }
 
     func reload() {

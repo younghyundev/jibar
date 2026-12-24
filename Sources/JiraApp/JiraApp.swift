@@ -19,6 +19,8 @@ struct JiraApp: App {
             }
             CommandGroup(replacing: .textEditing) {
                 Button("이슈 찾기") { delegate.session.findRequests += 1 }.keyboardShortcut("f")
+                Button("티켓 링크 복사") { delegate.session.copyLink() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
             }
             ZoomCommands()
         }

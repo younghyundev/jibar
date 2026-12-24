@@ -190,6 +190,10 @@ struct NoticeRow: View {
     let notice: Notice
 
     @AppStorage(Zoom.key) private var zoom = 1.0
+    @Environment(\.backgroundProminence) private var prominence
+    @Environment(\.colorSchemeContrast) private var contrast
+    /// What was read steps back, but not on the color of the row that is open, nor where more contrast is asked for.
+    private var isDimmed: Bool { notice.isRead && prominence == .standard && contrast == .standard }
     /// A longer name could push the title out of its two lines, the sooner the larger the text.
     private var nameLimit: Int { Int(12 / max(1, zoom)) }
 
@@ -223,6 +227,7 @@ struct NoticeRow: View {
                 .foregroundStyle(.secondary)
             }
         }
+        .opacity(isDimmed ? 0.7 : 1)
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityValue(notice.isRead ? "" : "안 읽음")

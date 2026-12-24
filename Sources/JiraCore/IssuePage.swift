@@ -7,14 +7,26 @@ import Foundation
 /// and loads nothing but this site's images, which the app fetches with the token.
 public enum IssuePage {
     public static let imageScheme = "jira-image"
-    static let actionScheme = "jira-app"
+    /// Has a secret in it, so a link in a colleague's text can't ask for anything, such as deleting a comment.
+    static let actionPrefix = "jira-app:\(UUID().uuidString.lowercased())/"
 
-    /// What the links under a comment ask for. A link to the same in a colleague's text does no more than that.
-    public enum Action: Equatable, Sendable { case reply(String), react(String) }
+    /// What the links under a comment ask for.
+    public enum Action: Equatable, Sendable { case reply(String), react(String), edit(String), editOnWeb(String), delete(String), editIssue }
 
     public static func action(_ url: URL) -> Action? {
-        guard let match = url.absoluteString.wholeMatch(of: /jira-app:(reply|react)\/([0-9]+)/) else { return nil }
-        return match.output.1 == "reply" ? .reply(String(match.output.2)) : .react(String(match.output.2))
+        guard url.absoluteString.hasPrefix(actionPrefix) else { return nil }
+        let request = url.absoluteString.dropFirst(actionPrefix.count)
+        if request == "issue" { return .editIssue }
+        guard let match = request.wholeMatch(of: /([a-z]+)\/([0-9]+)/) else { return nil }
+        let id = String(match.output.2)
+        return switch match.output.1 {
+        case "reply": .reply(id)
+        case "react": .react(id)
+        case "edit": .edit(id)
+        case "web": .editOnWeb(id)
+        case "delete": .delete(id)
+        default: nil
+        }
     }
 
     public struct Page: Equatable, Sendable {
@@ -23,7 +35,7 @@ public enum IssuePage {
         public let bodies: [String]
     }
 
-    public static func page(issue: Issue, comments: CommentPage, focus: String?, site: Site) -> Page {
+    public static func page(issue: Issue, comments: CommentPage, focus: String?, me: String? = nil, site: Site) -> Page {
         let threads = CommentThread.threads(comments.comments)
         // In the order they have on the page.
         let shown = threads.flatMap { ($0.first.map { [$0] } ?? []) + $0.replies }
@@ -36,12 +48,20 @@ public enum IssuePage {
             if let source = comment.avatar.flatMap(AvatarURL.onPage) { return "<img class=\"avatar\" alt=\"\" src=\"\(HTML.escape(source))\">" }
             return "<span class=\"avatar\" aria-hidden=\"true\">\(HTML.escape(String(comment.author.prefix(1))))</span>"
         }
+        /// Only under one's own comments.
+        func change(_ comment: Comment) -> String {
+            guard let me, comment.authorID == me else { return "" }
+            let id = HTML.escape(comment.id)
+            let edit = comment.draft != nil ? "<a href=\"\(actionPrefix)edit/\(id)\">수정</a>"
+                : "<a href=\"\(actionPrefix)web/\(id)\" title=\"앱에서 고치면 서식이 사라지는 댓글입니다\">웹에서 수정</a>"
+            return edit + "<a href=\"\(actionPrefix)delete/\(id)\">삭제</a>"
+        }
         func article(_ comment: Comment) -> String {
             """
             <article id="comment-\(HTML.escape(comment.id))" class="comment\(comment.id == focus ? " focus" : "")">
             <header>\(avatar(comment))<b>\(HTML.escape(comment.author))</b> <time>\(HTML.escape(format(comment.created)))\(comment.edited ? " · 수정됨" : "")</time></header>
             \(body(comment.body))
-            <footer><a href="\(actionScheme):reply/\(HTML.escape(comment.id))">답글</a><a href="\(actionScheme):react/\(HTML.escape(comment.id))" title="이모지 반응은 브라우저에서 답니다">웹에서 이모지 달기</a></footer>
+            <footer><a href="\(actionPrefix)reply/\(HTML.escape(comment.id))">답글</a>\(change(comment))<a href="\(actionPrefix)react/\(HTML.escape(comment.id))" title="이모지 반응은 브라우저에서 답니다">웹에서 이모지 달기</a></footer>
             </article>
             """
         }
@@ -54,7 +74,7 @@ public enum IssuePage {
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
         <h1 class="title">\(HTML.escape(issue.summary))</h1>
-        <section>\(description)\(body(issue.description))</section>
+        <section>\(description)\(body(issue.description))<footer><a href="\(actionPrefix)issue">웹에서 본문 수정</a></footer></section>
         <h2 class="part">댓글 \(comments.total)</h2>\(older)\(list.isEmpty ? "<p class=\"empty\">댓글이 없습니다.</p>" : list)
         </body></html>
         """

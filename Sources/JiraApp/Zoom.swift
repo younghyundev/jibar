@@ -3,7 +3,7 @@ import SwiftUI
 /// The size of everything in the window, changed with ⌘+, ⌘− and ⌘0 and kept between launches.
 enum Zoom {
     static let key = "zoom"
-    private static let steps = [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2]
+    static let steps = [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2]
 
     static func larger(_ zoom: Double) -> Double { steps.first { $0 > zoom + 0.01 } ?? zoom }
     static func smaller(_ zoom: Double) -> Double { steps.last { $0 < zoom - 0.01 } ?? zoom }

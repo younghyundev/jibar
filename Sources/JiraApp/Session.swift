@@ -1,7 +1,7 @@
 import AppKit
 import JiraCore
 import Observation
-import UserNotifications
+@preconcurrency import UserNotifications
 
 /// Joins the model to this Mac: Keychain, notifications and the window.
 @MainActor @Observable
@@ -14,10 +14,12 @@ final class Session {
     var findRequests = 0
     /// Goes up with every link copied.
     private(set) var linkCopies = 0
+    private(set) var alerts = Alerts.unknown
     private static let siteKey = "site"
     private static let emailKey = "email"
     private static let bannerLimit = 3
 
+    var savedEmail: String { UserDefaults.standard.string(forKey: Self.emailKey) ?? "" }
     var savedSite: String { UserDefaults.standard.string(forKey: Self.siteKey) ?? "" }
 
     func start() {
@@ -27,7 +29,7 @@ final class Session {
             return
         }
         Task {
-            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            await askForAlerts()
         }
         Task {
             let site = Site(savedSite), credentials = await Self.loadCredentials()
@@ -54,6 +56,8 @@ final class Session {
                                       token: token.trimmingCharacters(in: .whitespacesAndNewlines))
         let client = JiraClient(site: site, credentials: credentials, transport: transport)
         do { try await client.checkLogin() } catch { return error.localizedDescription }
+        // Given up while Jira was asked.
+        guard !Task.isCancelled else { return nil }
         guard await Task.detached(operation: { Keychain.save(credentials) }).value else { return "키체인에 저장하지 못했습니다." }
         UserDefaults.standard.set(site.host, forKey: Self.siteKey)
         UserDefaults.standard.set(credentials.email, forKey: Self.emailKey)
@@ -87,14 +91,48 @@ final class Session {
         model.reloadIssue()
     }
 
+    // MARK: Banners
+
+    func checkAlerts() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        alerts = switch settings.authorizationStatus {
+        case .notDetermined: .notAsked
+        case .denied: .off
+        default: settings.alertStyle == .none ? .off : .on
+        }
+        // Turned off again some day, it is worth telling again.
+        if alerts == .on { UserDefaults.standard.removeObject(forKey: Alerts.hidesNoteKey) }
+    }
+
+    /// macOS asks only once; after that this changes nothing.
+    func askForAlerts() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        await checkAlerts()
+    }
+
+    func openAlertSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)") { NSWorkspace.shared.open(url) }
+    }
+
+    /// Returns what went wrong, or nil.
+    func sendTestAlert() async -> String? {
+        let content = UNMutableNotificationContent()
+        content.title = "Jira 시험 알림"
+        content.body = "새 알림이 오면 이렇게 보입니다."
+        content.sound = Alerts.sound
+        do { try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: content, trigger: nil)) } catch { return error.localizedDescription }
+        return nil
+    }
+
     private func announce(_ notices: [Notice]) {
-        guard !(transport is DemoTransport) else { return }
+        guard !(transport is DemoTransport), Alerts.isWanted else { return }
         for notice in notices.prefix(Self.bannerLimit) {
             let content = UNMutableNotificationContent()
             content.title = [notice.actor, notice.message].compactMap { $0 }.joined(separator: " ")
             content.subtitle = notice.title
             content.body = notice.excerpt ?? ""
-            content.sound = .default
+            content.sound = Alerts.sound
             content.userInfo = ["notice": notice.id, "url": notice.url?.absoluteString ?? ""]
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
         }

@@ -28,6 +28,11 @@ public struct JiraClient: Sendable {
         _ = try await send(request("rest/api/3/myself"))
     }
 
+    public func accountID() async throws -> String {
+        struct Myself: Decodable { let accountId: String }
+        return try decode(Myself.self, await send(request("rest/api/3/myself"))).accountId
+    }
+
     /// Without the site's cloud ID the inbox answers with an empty list and no error.
     public func cloudID() async throws -> String {
         struct Tenant: Decodable { let cloudId: String }
@@ -191,7 +196,8 @@ public struct JiraClient: Sendable {
                     avatar: AvatarURL.make(item.author?.avatarUrls?["48x48"]), created: JiraDate.parse(item.created),
                     edited: item.updated != nil && item.updated != item.created,
                     body: .make(document: object["body"], rendered: item.renderedBody, site: site),
-                    parentID: Self.parentID(object))
+                    parentID: Self.parentID(object), authorID: (object["author"] as? [String: Any])?["accountId"] as? String,
+                    updated: item.updated, draft: CommentDraft(document: object["body"]))
         }
         return CommentPage(comments: comments.reversed(), total: reply.total)
     }
@@ -218,6 +224,37 @@ public struct JiraClient: Sendable {
         }
         guard let created = Self.object(data), let id = created["id"] as? String else { throw JiraError.unconfirmed }
         return Posted(id: id, parentID: Self.parentID(created))
+    }
+
+    /// `updated` is what the comment said when it was read; one changed since then is left alone.
+    public func updateComment(_ id: String, of key: String, updated: String?, text: String, mentions: Mentions) async throws {
+        guard let body = ADF.document(from: text, mentions: mentions) else { throw JiraError.comment("댓글이 비어 있습니다.") }
+        let path = "rest/api/3/issue/\(key)/comment/\(id)"
+        try await aboutComment {
+            guard let now = Self.object(try await send(request(path))) else { throw JiraError.badResponse }
+            guard let updated, now["updated"] as? String == updated else {
+                throw JiraError.comment("그사이 이 댓글이 다른 곳에서 바뀌었습니다. 쓰던 글을 복사해 두고 수정을 취소한 뒤 다시 시작하세요.")
+            }
+            var content: [String: Any] = ["body": body]
+            // Sent back so a comment only some may read stays so. A reply has its parent's, and Jira refuses one with it.
+            if let visibility = now["visibility"] as? [String: Any], Self.parentID(now) == nil { content["visibility"] = visibility }
+            var request = request(path)
+            request.httpMethod = "PUT"
+            request.httpBody = try JSONSerialization.data(withJSONObject: content)
+            _ = try await send(request, isWrite: true)
+        }
+    }
+
+    public func deleteComment(_ id: String, of key: String) async throws {
+        var request = request("rest/api/3/issue/\(key)/comment/\(id)")
+        request.httpMethod = "DELETE"
+        try await aboutComment { _ = try await send(request, isWrite: true) }
+    }
+
+    private func aboutComment(_ work: () async throws -> Void) async throws {
+        do { try await work() } catch JiraError.server { throw JiraError.unconfirmed
+        } catch JiraError.forbidden { throw JiraError.comment("이 댓글을 바꿀 권한이 없습니다.")
+        } catch JiraError.notFound { throw JiraError.comment("댓글을 찾을 수 없습니다. 이미 지워졌거나 권한이 없습니다.") }
     }
 
     /// A number, though the comments' own IDs are strings.

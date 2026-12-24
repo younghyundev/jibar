@@ -51,6 +51,7 @@ struct Sidebar: View {
                     }
                 }
                 .padding(.leading, 12).padding(.trailing, 8).padding(.bottom, 8)
+                AlertsNote(session: session)
                 if model.tab == .notices { MarkAllBar(model: model).padding(.horizontal, 12).padding(.bottom, 4) }
                 switch model.tab {
                 case .notices: NoticeList(model: model)
@@ -228,6 +229,8 @@ struct NoticeRow: View {
 
 struct DetailView: View {
     let session: Session
+    /// The comment asked about before it is deleted.
+    @State private var doomed: String?
     private var model: AppModel { session.model }
     @AppStorage(Zoom.key) private var zoom = 1.0
     @AppStorage(DetailsPanel.shownKey) private var showsDetails = true
@@ -248,7 +251,14 @@ struct DetailView: View {
         }
         .navigationTitle(model.open.map { $0.issue?.summary ?? $0.link.key } ?? "Jira")
         .navigationSubtitle(model.open?.issue.map { "\($0.key) · \($0.status)" } ?? "")
-        .onChange(of: model.open?.link) { showsInstead = false }
+        .onChange(of: model.open?.link) { showsInstead = false; doomed = nil }
+        .confirmationDialog("이 댓글을 지울까요?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }), presenting: doomed) { id in
+            Button("지우기", role: .destructive) { Task { await model.deleteComment(id) } }
+            Button("취소", role: .cancel) {}
+        } message: { id in
+            let replies = model.replyCount(id)
+            Text((replies > 0 ? "답글 \(replies)개가 달려 있습니다. " : "") + "Jira에서도 지워지며 되돌릴 수 없습니다.")
+        }
             .toolbar {
                 if let open = model.open, let url = session.openURL {
                     CopyLinkButton(session: session).id(url)
@@ -276,15 +286,19 @@ struct DetailView: View {
         if let open = model.open {
             VStack(spacing: 0) {
                 if let issue = open.issue, let comments = open.comments, let client = model.client {
-                    IssueWebView(page: IssuePage.page(issue: issue, comments: comments, focus: open.focus, site: client.site),
+                    IssueWebView(page: IssuePage.page(issue: issue, comments: comments, focus: open.focus, me: model.me, site: client.site),
                                  focus: open.focus, client: client, zoom: zoom, openIssue: model.openIssue) { action in
                         switch action {
                         case .reply(let id): model.startReply(to: id)
-                        case .react(let id): openInBrowser(client.site.issueURL(issue.key).appending(queryItems: [URLQueryItem(name: "focusedCommentId", value: id)]))
+                        case .editOnWeb(let id) where model.hasChange(of: id): model.startEdit(of: id)
+                        case .react(let id), .editOnWeb(let id): openInBrowser(client.site.issueURL(issue.key).appending(queryItems: [URLQueryItem(name: "focusedCommentId", value: id)]))
+                        case .edit(let id): model.startEdit(of: id)
+                        case .delete(let id): if model.canDelete(id) { doomed = id }
+                        case .editIssue: openInBrowser(client.site.issueURL(issue.key))
                         }
                     }
                     Divider()
-                    Composer(model: model, key: open.link.key).id(open.link.key)
+                    Composer(model: model, key: open.link.key).id("\(open.link.key) \(model.editedComment(open.link.key) ?? "")")
                 } else if let error = open.error {
                     ContentUnavailableView {
                         Label("이슈를 열 수 없습니다", systemImage: "exclamationmark.triangle")

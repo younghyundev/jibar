@@ -10,7 +10,8 @@ struct Composer: View {
 
     private var draft: Binding<String> { Binding(get: { model.draft(key) }, set: { model.setDraft($0, for: key) }) }
     private var reply: AppModel.Reply? { model.reply(key) }
-    private var isWriting: Bool { editor.isFocused || !model.draft(key).isEmpty || reply != nil }
+    private var isEditing: Bool { model.editedComment(key) != nil }
+    private var isWriting: Bool { isEditing || editor.isFocused || !model.draft(key).isEmpty || reply != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -23,6 +24,14 @@ struct Composer: View {
                     Avatar(name: reply.author, url: reply.avatar)
                     Text("\(reply.author)에게 답글")
                     Button("답글 취소", systemImage: "xmark.circle.fill") { model.cancelReply(key) }.labelStyle(.iconOnly).buttonStyle(.plain).help("답글 취소")
+                }
+                .scaledFont(12).foregroundStyle(.secondary)
+            }
+            if isEditing {
+                HStack(spacing: 4) {
+                    Image(systemName: "pencil").accessibilityHidden(true)
+                    Text("내 댓글 수정")
+                    Button("수정 취소", systemImage: "xmark.circle.fill") { model.cancelEdit(key) }.labelStyle(.iconOnly).buttonStyle(.plain).help("수정 취소")
                 }
                 .scaledFont(12).foregroundStyle(.secondary)
             }
@@ -43,15 +52,15 @@ struct Composer: View {
                     Text("@로 멘션").scaledFont(12).foregroundStyle(.secondary)
                     Spacer()
                     Button { editor.commit(); Task { await model.sendComment(to: key) } } label: {
-                        Text(model.isSending(key) ? "보내는 중…" : "보내기").scaledFont(13, .medium).padding(.horizontal, 8)
+                        Text(model.isSending(key) ? (isEditing ? "저장하는 중…" : "보내는 중…") : isEditing ? "저장" : "보내기").scaledFont(13, .medium).padding(.horizontal, 8)
                     }
                     .buttonStyle(.borderedProminent).controlSize(.large)
-                    .keyboardShortcut(.return, modifiers: .command).disabled(!model.canSend(key) && (model.isSending(key) || !editor.isComposing)).help("보내기 (⌘↩)")
+                    .keyboardShortcut(.return, modifiers: .command).disabled(!model.canSend(key) && (model.isSending(key) || !editor.isComposing)).help(isEditing ? "저장 (⌘↩)" : "보내기 (⌘↩)")
                 }
             }
         }
         .padding(.horizontal, 24).padding(.vertical, 12)
-        .onChange(of: reply) { if reply != nil { editor.focus() } }
+        .onChange(of: reply) { if model.takeFocusRequest() { editor.focus() } }
         .task(id: editor.query) {
             guard let query = editor.query else { return }
             if !query.name.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
@@ -67,6 +76,8 @@ struct Composer: View {
             editor.recall = { model.recallMentions(key) }
             editor.remember()
             editor.paint()
+            // The view isn't in its window yet.
+            if model.takeFocusRequest() { Task { editor.focus() } }
         }
     }
 }

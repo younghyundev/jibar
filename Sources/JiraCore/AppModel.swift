@@ -90,6 +90,8 @@ public final class AppModel {
     private struct CommentSlot: Hashable {
         let account: String
         let key: String
+        /// The comment being changed; nil for a new one.
+        var comment: String?
     }
 
     private struct Look {
@@ -106,6 +108,15 @@ public final class AppModel {
     }
     public var selected: Notice? { notices.first { $0.id == selectedID } }
 
+    /// The account's ID, to tell one's own comments.
+    public private(set) var me: String?
+    /// The comment being changed in each issue, by the slot of its new comment.
+    private var editing: [CommentSlot: String] = [:]
+    /// When each comment being changed was last changed before.
+    @ObservationIgnored private var editedSince: [CommentSlot: String?] = [:]
+    private var deleting: Set<CommentSlot> = []
+    @ObservationIgnored private var wantsFocus = false
+
     // MARK: Session
 
     public func requireLogin() { stop(); phase = .needsLogin }
@@ -117,7 +128,7 @@ public final class AppModel {
         cloudID = nil; seen = [:]; readHere = [:]; quietUntil = .distantPast; pendingRead = nil
         notices = []; selectedID = nil; open = nil
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
-        work = nil; workError = nil; labels = nil
+        work = nil; workError = nil; labels = nil; me = nil
         listError = nil; usesFallback = false; hasMoreUnread = false
         phase = .ready
         if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url) }
@@ -351,7 +362,7 @@ public final class AppModel {
 
     /// A failed change was shown with its issue; it needn't be told again.
     private func leave() {
-        if let key = open?.issue?.key { editErrors[slot(key)] = nil }
+        if let key = open?.issue?.key { editErrors[newSlot(key)] = nil }
     }
 
     public func reloadIssue() {
@@ -361,6 +372,7 @@ public final class AppModel {
         loading = Task {
             @MainActor func isCurrent() -> Bool { !Task.isCancelled && open?.link == link }
             async let comments = client.comments(link.key)
+            async let account: Void = learnAccount()
             var failure: Error?
             // Each on its own: without the comments the issue is still shown as it is now.
             do {
@@ -369,11 +381,18 @@ public final class AppModel {
             } catch { failure = error }
             do {
                 let page = try await comments
+                await account
                 if isCurrent() { open?.comments = page }
             } catch { failure = failure ?? error }
             guard isCurrent() else { return }
             open?.error = failure?.localizedDescription; open?.isLoading = false
         }
+    }
+
+    private func learnAccount() async {
+        guard me == nil, let client else { return }
+        let session = session, found = try? await client.accountID()
+        if session == self.session, let found { me = found }
     }
 
     // MARK: Search
@@ -432,8 +451,8 @@ public final class AppModel {
     // MARK: Details
 
     /// The change to the issue that is being saved.
-    public func saving(_ key: String) -> Edit? { edits[slot(key)] }
-    public func editError(_ key: String) -> String? { editErrors[slot(key)] }
+    public func saving(_ key: String) -> Edit? { edits[newSlot(key)] }
+    public func editError(_ key: String) -> String? { editErrors[newSlot(key)] }
     /// Issues left while a change was being saved, which then failed or may have.
     public var failedElsewhere: [String] {
         editErrors.keys.filter { $0.account == client?.account && $0.key != open?.issue?.key }.map(\.key).sorted()
@@ -483,7 +502,13 @@ public final class AppModel {
 
     // MARK: Writing
 
-    private func slot(_ key: String) -> CommentSlot { CommentSlot(account: client?.account ?? "", key: key) }
+    private func newSlot(_ key: String) -> CommentSlot { CommentSlot(account: client?.account ?? "", key: key) }
+    /// What the text field is about: a new comment, or the one being changed. Each keeps its own text.
+    private func slot(_ key: String) -> CommentSlot {
+        var slot = newSlot(key)
+        slot.comment = editing[slot]
+        return slot
+    }
 
     public func draft(_ key: String) -> String { drafts[slot(key)] ?? "" }
     /// What is being sent stays as it is, with its mentions and the comment it answers, until Jira has answered.
@@ -492,7 +517,13 @@ public final class AppModel {
         drafts[slot(key)] = text.isEmpty ? nil : text
         if text.isEmpty { mentions[slot(key)] = nil }
     }
-    public func isSending(_ key: String) -> Bool { sending.contains(slot(key)) }
+    public func isSending(_ key: String) -> Bool { isBusy(slot(key)) }
+    /// Also while the comment being changed or answered is deleted.
+    private func isBusy(_ slot: CommentSlot) -> Bool {
+        if sending.contains(slot) || deleting.contains(slot) { return true }
+        guard slot.comment == nil, let reply = replies[slot] else { return false }
+        return deleting.contains(CommentSlot(account: slot.account, key: slot.key, comment: reply.parentID))
+    }
     public func sendError(_ key: String) -> String? { sendErrors[slot(key)] }
     public func canSend(_ key: String) -> Bool { !isSending(key) && !draft(key).allSatisfy(\.isWhitespace) }
 
@@ -502,7 +533,82 @@ public final class AppModel {
     /// The next comment on the open issue answers this one.
     public func startReply(to id: String) {
         guard let open, !isSending(open.link.key), let comments = open.comments?.comments, let comment = comments.first(where: { $0.id == id }) else { return }
-        replies[slot(open.link.key)] = Reply(parentID: CommentThread.root(of: comment, in: comments), author: comment.author, avatar: comment.avatar)
+        let base = newSlot(open.link.key), root = CommentThread.root(of: comment, in: comments)
+        // What is being sent or deleted is not to be mixed with this.
+        guard !isBusy(base), !deleting.contains(CommentSlot(account: base.account, key: base.key, comment: root)) else { return }
+        editing[base] = nil
+        wantsFocus = true
+        // Written for one comment, perhaps one that only some may read, it must not turn into an answer to another.
+        if let old = replies[base], old.parentID != root, drafts[base] != nil {
+            sendErrors[base] = "다른 댓글에 쓰던 답글이 있습니다. 보내거나 취소한 뒤 다시 누르세요."
+            return
+        }
+        replies[base] = Reply(parentID: CommentThread.root(of: comment, in: comments), author: comment.author, avatar: comment.avatar)
+    }
+
+    /// The comment being changed in this issue.
+    public func editedComment(_ key: String) -> String? { editing[newSlot(key)] }
+
+    private func own(_ id: String) -> Comment? {
+        guard let me else { return nil }
+        return open?.comments?.comments.first { $0.id == id && $0.authorID == me }
+    }
+
+    /// Puts one of my comments into the text field. A change begun before is still there.
+    public func startEdit(of id: String) {
+        guard let key = open?.link.key, !isSending(key), let comment = own(id) else { return }
+        let target = CommentSlot(account: newSlot(key).account, key: key, comment: id)
+        guard !isBusy(target), drafts[target] != nil || comment.draft != nil else { return }
+        editing[newSlot(key)] = id
+        wantsFocus = true
+        guard drafts[target] == nil, let draft = comment.draft else { return }
+        drafts[target] = draft.text; mentions[target] = draft.mentions; editedSince[target] = comment.updated
+    }
+
+    /// A change begun here, though by now the comment has something in it the field can't write.
+    public func hasChange(of id: String) -> Bool {
+        guard let key = open?.link.key else { return false }
+        return drafts[CommentSlot(account: newSlot(key).account, key: key, comment: id)] != nil
+    }
+
+    /// Drops the change; the new comment's text comes back.
+    public func cancelEdit(_ key: String) {
+        guard !isSending(key), editing[newSlot(key)] != nil else { return }
+        forget(slot(key))
+        editing[newSlot(key)] = nil
+    }
+
+    private func forget(_ slot: CommentSlot) {
+        drafts[slot] = nil; mentions[slot] = nil; mentionHistory[slot] = nil; sendErrors[slot] = nil; editedSince[slot] = nil
+    }
+
+    /// True once after a reply or a change was asked for.
+    public func takeFocusRequest() -> Bool { defer { wantsFocus = false }; return wantsFocus }
+
+    public func canDelete(_ id: String) -> Bool { own(id) != nil }
+    public func replyCount(_ id: String) -> Int { open?.comments?.comments.count { $0.parentID == id } ?? 0 }
+
+    public func deleteComment(_ id: String) async {
+        guard let key = open?.link.key, let client, own(id) != nil else { return }
+        let base = newSlot(key)
+        var slot = base
+        slot.comment = id
+        guard !isBusy(slot), !isBusy(base) else { return }
+        // Without its comment the reply would go out as a new one, perhaps to more people.
+        if replies[base]?.parentID == id, drafts[base] != nil {
+            sendErrors[self.slot(key)] = "이 댓글에 쓰던 답글이 있습니다. 답글을 보내거나 취소한 뒤 지우세요."
+            return
+        }
+        deleting.insert(slot)
+        defer { deleting.remove(slot) }
+        do {
+            try await client.deleteComment(id, of: key)
+            forget(slot)
+            if editing[base] == id { editing[base] = nil }
+            if replies[base]?.parentID == id { replies[base] = nil }
+            sendErrors[base] = nil
+        } catch { sendErrors[editing[base] == nil ? base : CommentSlot(account: base.account, key: key, comment: editing[base])] = "댓글을 지우지 못했습니다. " + error.localizedDescription }
+        if self.client?.account == base.account, open?.link.key == key { reloadIssue() }
     }
 
     /// The name now stands at this place of the draft, in UTF-16.
@@ -539,12 +645,22 @@ public final class AppModel {
         sendErrors[slot] = nil
         defer { sending.remove(slot) }
         do {
+            if let id = slot.comment {
+                try await client.updateComment(id, of: key, updated: editedSince[slot] ?? nil, text: text, mentions: mentions[slot] ?? Mentions())
+                forget(slot)
+                let base = CommentSlot(account: slot.account, key: key)
+                if editing[base] == id { editing[base] = nil }
+                if self.client?.account == slot.account, open?.link.key == key { open?.focus = id; reloadIssue() }
+                return
+            }
             let posted = try await client.addComment(text, to: key, mentions: mentions[slot] ?? Mentions(), parentID: reply?.parentID)
             drafts[slot] = nil; mentions[slot] = nil; mentionHistory[slot] = nil; replies[slot] = nil
             if let reply, posted.parentID != reply.parentID { sendErrors[slot] = "올라갔지만 Jira가 답글이 아닌 새 댓글로 저장했습니다." }
             if self.client?.account == slot.account, open?.link.key == key { open?.focus = posted.id; reloadIssue() }
         } catch {
             sendErrors[slot] = error.localizedDescription
+            // It may have been changed elsewhere; starting again needs what it says now.
+            if slot.comment != nil, self.client?.account == slot.account, open?.link.key == key { reloadIssue() }
         }
     }
 }

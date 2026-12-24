@@ -17,6 +17,8 @@ struct DemoTransport: Transport {
         case "label": ["values": ["web", "app"]]
         case "tenant_info": ["cloudId": "demo"]
         case "graphql": inbox
+        case "myself": ["accountId": "1"]
+        case _ where url.path().contains("/comment/"): comment("2", "이하늘", "")
         case "comment" where request.httpMethod == "POST": ["id": "2"]
         case "comment": ["total": 60, "comments": [
             comment("3", "박가람", "고맙습니다. 반영되면 다시 볼게요.", parent: 1),
@@ -64,7 +66,8 @@ struct DemoTransport: Transport {
     private static let avatar = "https://secure.gravatar.com/avatar/demo"
 
     private func comment(_ id: String, _ author: String, _ html: String, parent: Int? = nil) -> [String: Any] {
-        ["id": id, "parentId": parent as Any? ?? NSNull(), "author": ["displayName": author, "avatarUrls": author == "박가람" ? ["48x48": Self.avatar] : [:]], "created": "2026-12-24T09:0\(id):00.000+0900", "renderedBody": html]
+        ["id": id, "parentId": parent as Any? ?? NSNull(), "author": ["accountId": author == "이하늘" ? "1" : "2", "displayName": author, "avatarUrls": author == "박가람" ? ["48x48": Self.avatar] : [:]], "created": "2026-12-24T09:0\(id):00.000+0900", "updated": "2026-12-24T09:0\(id):00.000+0900", "renderedBody": html,
+         "body": author == "이하늘" ? ["type": "doc", "content": [["type": "paragraph", "content": [["type": "mention", "attrs": ["id": "2", "text": "@박가람"]], ["type": "text", "text": " 네, 오늘 안에 반영하겠습니다."]]]]] as [String: Any] : NSNull() as Any]
     }
 
     private var inbox: [String: Any] {

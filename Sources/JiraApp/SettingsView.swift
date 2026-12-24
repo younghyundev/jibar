@@ -1,0 +1,87 @@
+import JiraCore
+import SwiftUI
+import UserNotifications
+
+/// Whether macOS shows this app's banners.
+enum Alerts {
+    case unknown, notAsked, off, on
+
+    static let wantedKey = "banners", soundKey = "bannerSound", hidesNoteKey = "hidesAlertsNote"
+    static var isWanted: Bool { UserDefaults.standard.object(forKey: wantedKey) as? Bool ?? true }
+    static var sound: UNNotificationSound? { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true ? .default : nil }
+}
+
+struct SettingsView: View {
+    let session: Session
+    @AppStorage(Alerts.wantedKey) private var wantsBanners = true
+    @AppStorage(Alerts.soundKey) private var wantsSound = true
+    @AppStorage(Zoom.key) private var zoom = 1.0
+    @State private var showsLogin = false
+    @State private var testResult: String?
+
+    var body: some View {
+        Form {
+            Section("알림") {
+                Toggle("새 알림을 배너로 받기", isOn: $wantsBanners)
+                Toggle("소리 내기", isOn: $wantsSound).disabled(!wantsBanners)
+                permission
+                LabeledContent("시험 알림") {
+                    Button("보내기") { Task { testResult = await session.sendTestAlert() ?? "보냈습니다. 배너가 안 보이면 집중 모드를 확인하세요." } }.disabled(session.alerts != .on)
+                }
+                if let testResult { Text(testResult).font(.callout).foregroundStyle(.secondary) }
+            }
+            Section("화면") {
+                Picker("글자 크기", selection: $zoom) {
+                    ForEach(Zoom.steps, id: \.self) { Text($0, format: .percent.precision(.fractionLength(0))).tag($0) }
+                }
+            }
+            Section("계정") {
+                if session.model.phase == .ready, !showsLogin {
+                    LabeledContent("사이트", value: session.savedSite)
+                    LabeledContent("이메일", value: session.savedEmail)
+                    LabeledContent("로그인 정보") { Button("다시 입력…") { showsLogin = true } }
+                } else {
+                    LoginView(session: session) { showsLogin = false }
+                    if session.model.phase == .ready { Button("취소") { showsLogin = false } }
+                }
+            }
+        }
+        .formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
+        .task { await session.checkAlerts() }
+    }
+
+    private var permission: some View {
+        LabeledContent("macOS 알림 권한") {
+            HStack(spacing: 8) {
+                switch session.alerts {
+                case .unknown: Text("확인하는 중…")
+                case .on: Text("허용됨")
+                case .off:
+                    Label { Text("꺼짐") } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange) }
+                    Button("시스템 설정 열기", action: session.openAlertSettings)
+                case .notAsked: Button("허용 요청") { Task { await session.askForAlerts() } }
+                }
+            }
+        }
+    }
+}
+
+/// In the list while macOS keeps the banners back, until it is closed.
+struct AlertsNote: View {
+    let session: Session
+    @AppStorage(Alerts.wantedKey) private var wantsBanners = true
+    @AppStorage(Alerts.hidesNoteKey) private var isHidden = false
+
+    var body: some View {
+        if session.alerts == .off, wantsBanners, !isHidden {
+            HStack(spacing: 8) {
+                Image(systemName: "bell.slash").foregroundStyle(.orange).accessibilityHidden(true)
+                Text("macOS 알림이 꺼져 있습니다").fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("설정 열기", action: session.openAlertSettings)
+                Button("닫기", systemImage: "xmark") { isHidden = true }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("닫기")
+            }
+            .scaledFont(12).padding(.horizontal, 12).padding(.bottom, 8)
+        }
+    }
+}

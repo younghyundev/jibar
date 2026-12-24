@@ -54,6 +54,11 @@ public struct Comment: Equatable, Sendable, Identifiable {
     public let body: RichText
     /// The comment this one replies to.
     public var parentID: String?
+    public var authorID: String?
+    /// As Jira wrote it, to tell whether the comment has changed since.
+    var updated: String?
+    /// For changing it here; nil when that would lose something.
+    public var draft: CommentDraft?
 }
 
 /// An issue found by typing.
@@ -87,6 +92,8 @@ public enum JiraError: Error, Equatable, LocalizedError {
     case unconfirmed
     /// Someone else changed the same thing after it was shown here.
     case changedMeanwhile
+    /// Something about a comment, in words of its own.
+    case comment(String)
 
     public var errorDescription: String? {
         switch self {
@@ -99,6 +106,7 @@ public enum JiraError: Error, Equatable, LocalizedError {
         case .network(let message): "연결할 수 없습니다. \(message)"
         case .badResponse: "Jira 응답을 읽을 수 없습니다."
         case .changedMeanwhile: "그사이 다른 사람이 이 항목을 바꿨습니다. 지금 값을 확인하고 다시 고르세요."
+        case .comment(let message): message
         case .unconfirmed: "저장됐는지 확인하지 못했습니다. 새로고침해서 확인한 뒤 다시 시도하세요."
         }
     }

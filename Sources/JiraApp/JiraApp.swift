@@ -33,7 +33,7 @@ struct JiraApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            LoginView(session: delegate.session).padding(24).frame(width: 440)
+            SettingsView(session: delegate.session)
         }
     }
 }
@@ -50,6 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         session.start()
     }
+
+    /// Back from the system's settings, perhaps.
+    func applicationDidBecomeActive(_ notification: Notification) { Task { await session.checkAlerts() } }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 

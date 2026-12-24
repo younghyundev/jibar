@@ -19,6 +19,7 @@ struct MenuLabel: View {
 struct MenuPanel: View {
     let session: Session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openSettings) private var openSettings
     private var model: AppModel { session.model }
 
     @State private var tab = AppModel.Tab.notices
@@ -40,6 +41,7 @@ struct MenuPanel: View {
                 IconButton(name: "창 열기", icon: "macwindow", action: show)
                 IconButton(name: "새로고침", icon: "arrow.clockwise", action: session.refreshList)
                 Spacer()
+                IconButton(name: "설정", icon: "gearshape") { dismiss(); openSettings(); NSApp.activate() }
                 IconButton(name: "종료", icon: "power") { NSApp.terminate(nil) }
             }
             .padding(8)
@@ -149,11 +151,13 @@ private struct MenuRow<Label: View>: View {
 
 struct LoginView: View {
     let session: Session
+    var done: () -> Void = {}
     @State private var site = ""
     @State private var email = ""
     @State private var token = ""
     @State private var message: String?
     @State private var isBusy = false
+    @State private var attempt: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -170,9 +174,11 @@ struct LoginView: View {
                 Spacer()
                 Button(isBusy ? "확인하는 중…" : "로그인") {
                     isBusy = true
-                    Task {
-                        message = await session.logIn(site: site, email: email, token: token)
-                        if message == nil { token = "" }
+                    attempt = Task {
+                        let answer = await session.logIn(site: site, email: email, token: token)
+                        guard !Task.isCancelled else { return }
+                        message = answer
+                        if message == nil { token = ""; done() }
                         isBusy = false
                     }
                 }
@@ -181,5 +187,6 @@ struct LoginView: View {
             }
         }
         .onAppear { if site.isEmpty { site = session.savedSite } }
+        .onDisappear { attempt?.cancel() }
     }
 }

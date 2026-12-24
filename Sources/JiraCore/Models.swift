@@ -40,7 +40,7 @@ public struct Issue: Equatable, Sendable {
     public let assignee: String?
     public let reporter: String?
     public let updated: Date?
-    public let descriptionHTML: String
+    public let description: RichText
 }
 
 public struct Comment: Equatable, Sendable, Identifiable {
@@ -48,7 +48,18 @@ public struct Comment: Equatable, Sendable, Identifiable {
     public let author: String
     public let created: Date?
     public let edited: Bool
-    public let html: String
+    public let body: RichText
+}
+
+/// An issue found by typing.
+public struct Hit: Equatable, Sendable, Identifiable {
+    public var id: String { key }
+    public let key: String
+    public let summary: String
+    public let type: String?
+    public let status: String
+    public let statusCategory: String?
+    public let updated: Date?
 }
 
 public struct CommentPage: Equatable, Sendable {

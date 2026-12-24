@@ -55,12 +55,14 @@ import Testing
         """
         #expect(ADF.plainText(json: json) == "@나 봐요 끝 둘째")
         #expect(ADF.plainText(json: "x") == nil)
+        let deep = String(repeating: "{\"content\":[", count: 250) + String(repeating: "]}", count: 250)
+        #expect(ADF.plainText(json: deep) == nil)
     }
 
     private func page(description: String = "", author: String = "나", body: String = "", total: Int = 1) -> String {
         let issue = Issue(key: "AB-1", summary: "", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil,
-                          reporter: nil, updated: nil, descriptionHTML: description)
-        let comment = Comment(id: "7", author: author, created: nil, edited: false, html: body)
+                          reporter: nil, updated: nil, description: .jira(description))
+        let comment = Comment(id: "7", author: author, created: nil, edited: false, body: .jira(body))
         return IssuePage.page(issue: issue, comments: CommentPage(comments: [comment], total: total), focus: "7", site: site).html
     }
 
@@ -69,7 +71,7 @@ import Testing
         #expect(!html.contains("<script>"))
         #expect(html.contains("id=\"comment-7\" class=\"comment focus\""))
         #expect(html.contains("이전 댓글 8개"))
-        #expect(html.contains("default-src 'none'") && !html.contains("unsafe-inline"))
+        #expect(html.contains("default-src 'none'") && html.contains("style-src 'sha256-"))
     }
 
     @Test func pageLoadsOnlySiteImagesThroughTheApp() {

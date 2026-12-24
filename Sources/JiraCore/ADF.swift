@@ -48,8 +48,9 @@ public enum ADF {
         return text.isEmpty ? nil : text
     }
 
-    private static func plainText(_ value: Any) -> String {
-        guard let node = value as? [String: Any] else { return "" }
+    /// Text nested deeper than people nest it is left out, so a crafted document can't exhaust the stack.
+    private static func plainText(_ value: Any, depth: Int = 0) -> String {
+        guard depth < 24, let node = value as? [String: Any] else { return "" }
         let attributes = node["attrs"] as? [String: Any]
         switch node["type"] as? String {
         case "text": return node["text"] as? String ?? ""
@@ -57,7 +58,7 @@ public enum ADF {
         case "mention", "emoji", "status": return attributes?["text"] as? String ?? ""
         case "inlineCard": return attributes?["url"] as? String ?? ""
         case let type:
-            let inner = (node["content"] as? [Any] ?? []).map(plainText).joined()
+            let inner = (node["content"] as? [Any] ?? []).map { plainText($0, depth: depth + 1) }.joined()
             return ["paragraph", "heading", "listItem", "codeBlock", "tableCell"].contains(type) ? inner + " " : inner
         }
     }

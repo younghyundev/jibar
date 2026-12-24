@@ -3,6 +3,7 @@ import Foundation
 public struct JiraClient: Sendable {
     public static let feedSize = 50
     static let commentLimit = 50
+    static let searchLimit = 30
     static let graphQL = URL(string: "https://home.atlassian.com/gateway/api/graphql")!
 
     static let imageLimit = 20 * 1024 * 1024
@@ -111,6 +112,36 @@ public struct JiraClient: Sendable {
         }
     }
 
+    public func projectKeys() async throws -> [String] {
+        struct Reply: Decodable { struct Project: Decodable { let key: String }; let values: [Project] }
+        let data = try await send(request("rest/api/3/project/search", query: ["maxResults": "100", "orderBy": "-lastIssueUpdatedTime"]))
+        return try decode(Reply.self, data).values.map(\.key)
+    }
+
+    /// Issues by key ("AB-12"), by number alone in any of `projects`, or by the words their title has,
+    /// lately changed ones first.
+    public func search(_ text: String, projects: [String]) async throws -> [Hit] {
+        guard let query = IssueQuery(text, projects: projects) else { return [] }
+        async let named = hits(byKey: query.byKey)
+        async let titled = hits(query.byTitle)
+        let first = try await named, keys = Set(first.map(\.key))
+        return try await first + titled.filter { !keys.contains($0.key) }
+    }
+
+    private func hits(byKey jql: String?) async throws -> [Hit] {
+        do { return try await hits(jql) } catch JiraError.api { return [] } // How Jira may answer for a key of no project.
+    }
+
+    private func hits(_ jql: String?) async throws -> [Hit] {
+        guard let jql else { return [] }
+        let data = try await send(request("rest/api/3/search/jql", query: [
+            "jql": jql, "maxResults": "\(Self.searchLimit)", "fields": "summary,status,issuetype,updated"]))
+        return try decode(SearchReply.self, data).issues.map {
+            Hit(key: $0.key, summary: $0.fields.summary ?? "", type: $0.fields.issuetype?.name, status: $0.fields.status?.name ?? "",
+                statusCategory: $0.fields.status?.statusCategory?.key, updated: JiraDate.parse($0.fields.updated))
+        }
+    }
+
     public func issue(_ key: String) async throws -> Issue {
         let data = try await send(request("rest/api/3/issue/\(key)", query: [
             "fields": "summary,status,assignee,reporter,priority,issuetype,updated,description", "expand": "renderedFields"]))
@@ -119,7 +150,8 @@ public struct JiraClient: Sendable {
                      status: reply.fields.status?.name ?? "", statusCategory: reply.fields.status?.statusCategory?.key,
                      priority: reply.fields.priority?.name, assignee: reply.fields.assignee?.displayName,
                      reporter: reply.fields.reporter?.displayName, updated: JiraDate.parse(reply.fields.updated),
-                     descriptionHTML: reply.renderedFields?.description ?? "")
+                     description: .make(document: (Self.object(data)?["fields"] as? [String: Any])?["description"],
+                                        rendered: reply.renderedFields?.description, site: site))
     }
 
     /// The newest comments, in reading order.
@@ -127,7 +159,13 @@ public struct JiraClient: Sendable {
         let data = try await send(request("rest/api/3/issue/\(key)/comment", query: [
             "orderBy": "-created", "maxResults": "\(Self.commentLimit)", "expand": "renderedBody"]))
         let reply = try decode(CommentsReply.self, data)
-        return CommentPage(comments: reply.comments.map(\.comment).reversed(), total: reply.total)
+        let bodies = (Self.object(data)?["comments"] as? [[String: Any]] ?? []).map { $0["body"] }
+        let comments = zip(reply.comments, bodies).map { item, document in
+            Comment(id: item.id, author: item.author?.displayName ?? "알 수 없는 사용자", created: JiraDate.parse(item.created),
+                    edited: item.updated != nil && item.updated != item.created,
+                    body: .make(document: document, rendered: item.renderedBody, site: site))
+        }
+        return CommentPage(comments: comments.reversed(), total: reply.total)
     }
 
     /// Returns the new comment's ID. Throws `.unconfirmed` when Jira may have saved it without us hearing so.
@@ -208,6 +246,10 @@ public struct JiraClient: Sendable {
         return failure.errorMessages?.first ?? failure.errors?.values.sorted().first
     }
 
+    private static func object(_ data: Data) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
     private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
         do { return try JSONDecoder().decode(type, from: data) } catch { throw JiraError.badResponse }
     }
@@ -258,10 +300,6 @@ private struct SearchReply: Decodable { let issues: [IssueReply] }
 private struct CommentsReply: Decodable {
     struct Item: Decodable {
         let id: String; let author: Person?; let created: String?; let updated: String?; let renderedBody: String?
-        var comment: Comment {
-            Comment(id: id, author: author?.displayName ?? "알 수 없는 사용자", created: JiraDate.parse(created),
-                    edited: updated != nil && updated != created, html: renderedBody ?? "")
-        }
     }
     let comments: [Item]; let total: Int
 }

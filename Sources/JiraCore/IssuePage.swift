@@ -1,37 +1,38 @@
 import CryptoKit
 import Foundation
 
-/// The HTML page that shows an issue's description and comments. Colleagues write the bodies, so they
-/// aren't part of the page's own HTML: the app parses each on its own and puts what `fillScript` lets
-/// through into its place. One body can't swallow, cover or imitate another. The page runs no scripts
+/// The HTML page that shows an issue's description and comments. Colleagues write the bodies. Those that
+/// `DocumentWriter` built are part of the page; Jira's own HTML isn't: the app parses each on its own and
+/// puts what `fillScript` lets through into its place. One body can't swallow, cover or imitate another. The page runs no scripts
 /// and loads nothing but this site's images, which the app fetches with the token.
 public enum IssuePage {
     public static let imageScheme = "jira-image"
 
     public struct Page: Equatable, Sendable {
         public let html: String
-        /// For `fillScript`, in the order of the page's `.body` elements.
+        /// Jira's own HTML, for `fillScript`, in the order of the page's `.raw` elements.
         public let bodies: [String]
     }
 
     public static func page(issue: Issue, comments: CommentPage, focus: String?, site: Site) -> Page {
-        let bodies = ([issue.descriptionHTML] + comments.comments.map(\.html)).map { prepare($0, site: site) }
-        let description = issue.descriptionHTML.isEmpty ? "<p class=\"empty\">설명이 없습니다.</p>" : ""
+        let bodies = ([issue.description] + comments.comments.map(\.body)).filter { !$0.isBuilt }.map { prepare($0.html, site: site) }
+        func body(_ text: RichText) -> String { "<div class=\"body\(text.isBuilt ? "" : " raw")\">\(text.isBuilt ? text.html : "")</div>" }
+        let description = issue.description.html.isEmpty ? "<p class=\"empty\">설명이 없습니다.</p>" : ""
         let older = comments.olderCount > 0
             ? "<p class=\"empty\">이전 댓글 \(comments.olderCount)개는 브라우저에서 볼 수 있습니다.</p>" : ""
         let list = comments.comments.map { comment in
             """
-            <article id="comment-\(escape(comment.id))" class="comment\(comment.id == focus ? " focus" : "")">
-            <header><b>\(escape(comment.author))</b> <time>\(escape(format(comment.created)))\(comment.edited ? " · 수정됨" : "")</time></header>
-            <div class="body"></div>
+            <article id="comment-\(HTML.escape(comment.id))" class="comment\(comment.id == focus ? " focus" : "")">
+            <header><b>\(HTML.escape(comment.author))</b> <time>\(HTML.escape(format(comment.created)))\(comment.edited ? " · 수정됨" : "")</time></header>
+            \(body(comment.body))
             </article>
             """
         }.joined()
         let html = """
         <!doctype html><html lang="ko"><head><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): data:; style-src '\(cssHash)'">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <section>\(description)<div class="body"></div></section>
+        <section>\(description)\(body(issue.description))</section>
         <h2 class="part">댓글 \(comments.total)</h2>\(older)\(list.isEmpty ? "<p class=\"empty\">댓글이 없습니다.</p>" : list)
         </body></html>
         """
@@ -56,7 +57,7 @@ public enum IssuePage {
         if (isIcon) node.className = 'icon';
       }
     };
-    document.querySelectorAll('.body').forEach((place, index) => {
+    document.querySelectorAll('.raw').forEach((place, index) => {
       const parsed = new DOMParser().parseFromString('<!doctype html><body>' + (bodies[index] ?? ''), 'text/html').body;
       clean(parsed);
       place.replaceChildren(...parsed.childNodes);
@@ -91,34 +92,62 @@ public enum IssuePage {
 
     private static let cssHash = "sha256-" + Data(SHA256.hash(data: Data(css.utf8))).base64EncodedString()
 
-    static func escape(_ text: String) -> String {
-        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
-    }
-
     private static func format(_ date: Date?) -> String {
         date?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Locale(identifier: "ko_KR"))) ?? ""
     }
 
+    /// Sizes, gaps and colors as measured on Jira's issue page, with the values of Atlassian's design tokens.
     private static let css = """
-    :root { color-scheme: light dark; --text: #1d1d1f; --second: #5c5c61; --line: rgb(0 0 0 / .1); --soft: rgb(0 0 0 / .045); --link: #0b62c4; }
-    @media (prefers-color-scheme: dark) { :root { --text: #ededed; --second: #a1a1a6; --line: rgb(255 255 255 / .1); --soft: rgb(255 255 255 / .06); --link: #6cb0f5; } }
-    body { font: 14px/1.65 -apple-system, sans-serif; color: var(--text); margin: 0; padding: 20px 24px 32px; word-break: keep-all; overflow-wrap: anywhere; }
+    :root { color-scheme: light dark; --text: #292a2e; --subtle: #505258; --subtlest: #6b6e76; --link: #1868db; --surface: #ffffff;
+      --border: #0b120e24; --grid: #dddee1; --head: #f0f1f2; --neutral: #0515240f; --input: #8c8f97; --brand: #1868db; --on-brand: #ffffff; --chosen: #e9f2fe;
+      --s-neutral: #dddee1; --s-blue: #cfe1fd; --s-green: #baf3db; --s-yellow: #f5e989; --s-red: #ffd5d2; --s-purple: #eed7fc;
+      --p-info: #e9f2fe; --p-note: #f8eefe; --p-success: #efffd6; --p-warning: #fff5db; --p-error: #ffeceb; }
+    @media (prefers-color-scheme: dark) { :root { --text: #cecfd2; --subtle: #a9abaf; --subtlest: #96999e; --link: #669df1; --surface: #1f1f21;
+      --border: #e3e4f21f; --grid: #4b4d51; --head: #303134; --neutral: #ceced912; --input: #7e8188; --brand: #669df1; --on-brand: #1f1f21; --chosen: #1c2b42;
+      --s-neutral: #4b4d51; --s-blue: #123263; --s-green: #164b35; --s-yellow: #533f04; --s-red: #5d1f1a; --s-purple: #48245d;
+      --p-info: #1c2b42; --p-note: #35243f; --p-success: #28311b; --p-warning: #3a2c1f; --p-error: #42221f; } }
+    body { font: 14px/24px ui-sans-serif, -apple-system, sans-serif; color: var(--text); background: var(--surface); margin: 0; padding: 20px 24px 32px; overflow-wrap: anywhere; }
     a, a:visited { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
-    img { max-width: 100%; height: auto; border-radius: 4px; }
-    h1, h2, h3, h4 { font-weight: 600; line-height: 1.4; margin: 24px 0 8px; } .body > :first-child { margin-top: 0; } .comment .body { margin-top: 4px; }
-    h1 { font-size: 18px; } h2 { font-size: 16px; } h3, h4 { font-size: 14px; }
-    p { margin: 8px 0; } ul, ol { padding-left: 24px; margin: 8px 0; } li { margin: 4px 0; }
-    pre, tt, code { font: 12px/1.6 ui-monospace, monospace; background: var(--soft); border-radius: 4px; }
-    tt, code { padding: 2px 4px; } pre { padding: 12px; overflow-x: auto; border-radius: 8px; } pre * { background: none; padding: 0; }
-    table { border-collapse: collapse; display: block; overflow-x: auto; margin: 12px 0; }
-    th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; } th { font-weight: 600; background: var(--soft); }
-    blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--line); color: var(--second); }
-    .part { margin: 32px 0 0; padding-top: 20px; border-top: 1px solid var(--line); }
-    .empty, time { color: var(--second); } time { font-size: 12px; margin-left: 4px; font-variant-numeric: tabular-nums; }
-    .comment { padding: 12px 0; } .comment + .comment { border-top: 1px solid var(--line); } b, strong { font-weight: 600; }
-    .focus { margin: 0 -12px; padding: 12px; background: var(--soft); border-color: transparent; border-radius: 8px; }
-    .comment.focus + .comment { border-color: transparent; }
-    img.icon { width: 16px; height: 16px; vertical-align: -3px; border-radius: 0; }
+    strong, b { font-weight: 600; }
+    p, ul, ol, blockquote, pre, .tasks, .panel, .decision, details, .files, .columns { margin: 12px 0 0; }
+    h1, h2, h3, h4, h5, h6 { font-weight: 600; margin: 18px 0 0; } h3 + *, h4 + * { margin-top: 12px; }
+    h1 { font-size: 24px; line-height: 28px; margin-top: 24px; } h2 { font-size: 20px; line-height: 24px; margin-top: 21px; }
+    h3 { font-size: 16px; line-height: 20px; } h4 { font-size: 14px; line-height: 20px; } h5, h6 { font-size: 12px; line-height: 16px; }
+    .body > :first-child, li > :first-child, th > :first-child, td > :first-child, blockquote > :first-child, .panel > div > :first-child,
+    details > div > :first-child, .columns > div > :first-child, .decision > div > :first-child { margin-top: 0; }
+    ul, ol { padding-left: 24px; } li + li, li > ul, li > ol, li > p + ul, li > p + ol { margin-top: 4px; }
+    ul { list-style: disc; } ul ul { list-style: circle; } ul ul ul { list-style: square; } ol ol { list-style: lower-alpha; } ol ol ol { list-style: lower-roman; }
+    code, tt { font: 0.875em/1.5 ui-monospace, monospace; background: var(--neutral); border-radius: 4px; padding: 2px 0.3em; }
+    pre { font: 12px/20px ui-monospace, monospace; background: var(--neutral); border-radius: 4px; padding: 8px 12px; overflow-x: auto; }
+    pre code { font: inherit; background: none; padding: 0; } pre.code { padding-left: 0; counter-reset: line; } pre.code code { display: inline-block; min-width: 100%; }
+    .line { display: block; white-space: pre; counter-increment: line; } .line::before { content: counter(line); display: inline-block; width: 24px; padding: 0 12px 0 8px; text-align: right; color: var(--subtlest); }
+    blockquote { padding-left: 16px; margin-inline: 0; border-left: 2px solid var(--border); }
+    hr { border: 0; border-top: 2px solid var(--border); margin: 24px 0; }
+    .table { overflow-x: auto; margin-top: 24px; } .table table { width: 100%; table-layout: fixed; }
+    table { border-collapse: collapse; } .raw table { display: block; overflow-x: auto; margin-top: 24px; }
+    th, td { border: 1px solid var(--grid); padding: 8px; text-align: left; vertical-align: top; min-width: 32px; box-sizing: border-box; } th { font-weight: 400; background: var(--head); }
+    .numbered { counter-reset: row; } .numbered tr::before { content: ""; display: table-cell; width: 42px; border: 1px solid var(--grid); background: var(--head); padding: 8px; color: var(--subtlest); box-sizing: border-box; }
+    .numbered tr:has(> td)::before { counter-increment: row; content: counter(row); }
+    .tasks .tasks { margin: 4px 0 0 24px; } .task { display: flex; gap: 8px; } .task + .task { margin-top: 4px; } .task > div { min-width: 0; }
+    .box { flex: none; width: 14px; height: 14px; margin-top: 5px; box-sizing: border-box; border: 1px solid var(--input); border-radius: 3px; position: relative; }
+    .done .box { background: var(--brand); border-color: var(--brand); } .done .box::after { content: ""; position: absolute; left: 4px; top: 1px; width: 3px; height: 7px; border: solid var(--on-brand); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+    .panel, .decision { display: flex; gap: 12px; padding: 12px 16px; border-radius: 4px; background: var(--neutral); } .panel > div, .decision > div { flex: 1; min-width: 0; }
+    .mark { flex: none; font-weight: 700; width: 16px; text-align: center; color: var(--subtle); }
+    .info { background: var(--p-info); } .note { background: var(--p-note); } .success, .tip { background: var(--p-success); } .warning { background: var(--p-warning); } .error { background: var(--p-error); }
+    .mention { color: var(--subtle); background: var(--neutral); border-radius: 20px; padding: 1px 4px 1px 3px; }
+    .date { background: var(--neutral); border-radius: 4px; padding: 2px 4px; }
+    .status { display: inline-block; font-size: 12px; line-height: 16px; font-weight: 500; padding: 0 4px; border-radius: 4px; color: var(--text); background: var(--s-neutral); vertical-align: 1px; }
+    .status.blue { background: var(--s-blue); } .status.green { background: var(--s-green); } .status.yellow { background: var(--s-yellow); } .status.red { background: var(--s-red); } .status.purple { background: var(--s-purple); }
+    .card .status { margin-left: 4px; } .card .icon { margin-right: 4px; }
+    details { border: 1px solid var(--border); border-radius: 4px; padding: 8px 12px; } summary { cursor: default; } details > div { padding: 8px 0 4px 16px; }
+    .columns { display: flex; gap: 24px; } .columns > div { min-width: 0; }
+    img { max-width: 100%; height: auto; } figure img { display: block; border-radius: 4px; } figure { margin: 24px 0 0; max-width: 100%; } figure.center { margin-inline: auto; width: fit-content; }
+    figure.end { margin-left: auto; } figure.left { float: left; margin-right: 24px; } figure.right { float: right; margin-left: 24px; } figcaption { text-align: center; color: var(--subtle); margin-top: 8px; }
+    .files { display: flex; flex-wrap: wrap; gap: 8px; } .files img { max-height: 160px; border-radius: 4px; } .file { border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; }
+    img.icon { width: 16px; height: 16px; vertical-align: -3px; }
+    .part { font-size: 16px; line-height: 20px; margin: 32px 0 0; padding-top: 20px; border-top: 1px solid var(--border); clear: both; }
+    .empty, time { color: var(--subtlest); } time { font-size: 12px; margin-left: 4px; font-variant-numeric: tabular-nums; }
+    .comment { padding: 12px 0; display: flow-root; } .comment + .comment { border-top: 1px solid var(--border); }
+    .focus { margin: 12px -12px 0; padding: 12px; background: var(--chosen); border-color: transparent; border-radius: 8px; } .comment.focus + .comment { border-color: transparent; }
     """
 }

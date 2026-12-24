@@ -22,6 +22,15 @@ public final class AppModel {
     public private(set) var listError: String?
     public private(set) var selectedID: Notice.ID?
     public private(set) var open: OpenIssue?
+    /// What the search field says.
+    public var query = ""
+    /// Nil while nothing was searched for.
+    public private(set) var hits: [Hit]?
+    public private(set) var searchError: String?
+    /// The query that `hits` or `searchError` answers.
+    private var answered = ""
+    /// The query has changed since, so what is there answers another one.
+    public var isAwaitingHits: Bool { query != answered }
     /// Unsent comments, so switching issues loses nothing.
     private var drafts: [CommentSlot: String] = [:]
     private var sending: Set<CommentSlot> = []
@@ -41,6 +50,8 @@ public final class AppModel {
     @ObservationIgnored private var pendingBanner: (id: Notice.ID, url: URL)?
     /// Opened from a banner before the inbox could be reached; marked read once it can.
     @ObservationIgnored private var pendingRead: Notice.ID?
+    @ObservationIgnored private var projects: [String]?
+    @ObservationIgnored private var running: (text: String, session: Int, task: Task<Void, Never>)?
     @ObservationIgnored private var isRefreshing = false
     /// Changes with every login, so an answer to an earlier one is dropped.
     @ObservationIgnored private var session = 0
@@ -81,6 +92,7 @@ public final class AppModel {
         session += 1; inboxFailures = 0; isRefreshing = false
         cloudID = nil; seen = [:]; readHere = [:]; quietUntil = .distantPast; pendingRead = nil
         notices = []; selectedID = nil; open = nil
+        query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
         listError = nil; usesFallback = false; hasMoreUnread = false
         phase = .ready
         if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url) }
@@ -239,6 +251,59 @@ public final class AppModel {
                 open?.error = error.localizedDescription; open?.isLoading = false
             }
         }
+    }
+
+    // MARK: Search
+
+    /// Looks for `query`. An answer that comes after the query has changed is dropped, and asking again
+    /// while the same search runs waits for that one.
+    public func search() async {
+        let text = query, session = session
+        if let running, running.text == text, running.session == session { return await running.task.value }
+        let task = Task { await look(for: text, session: session) }
+        running = (text, session, task)
+        await task.value
+        if running?.task == task { running = nil }
+    }
+
+    private func look(for text: String, session: Int) async {
+        guard let client, !text.allSatisfy(\.isWhitespace) else {
+            hits = nil; searchError = nil; answered = text
+            return
+        }
+        func isCurrent() -> Bool { text == query && session == self.session }
+        do {
+            let wanted = typedLink(text)?.key ?? text
+            if projects == nil, IssueQuery.isNumber(wanted) {
+                let keys = try await client.projectKeys()
+                guard session == self.session else { return }
+                projects = keys
+            }
+            let found = try await client.search(wanted, projects: projects ?? [])
+            guard isCurrent() else { return }
+            hits = found; searchError = nil; answered = text
+        } catch is CancellationError {
+        } catch {
+            guard isCurrent() else { return }
+            hits = nil; searchError = error.localizedDescription; answered = text
+        }
+    }
+
+    /// The issue that was typed as a key or pasted as a link.
+    private func typedLink(_ text: String) -> IssueLink? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return URL(string: trimmed).flatMap { client?.site.issueLink($0) } ?? IssueQuery.key(trimmed).map { IssueLink(key: $0) }
+    }
+
+    /// Return in the search field: goes to the issue typed or pasted, or else to the first one found.
+    public func goToQuery() async {
+        let text = query
+        if let link = typedLink(text) { return openIssue(link) }
+        let shown = open?.link
+        // What is listed already is what the user sees as the first one.
+        if isAwaitingHits || hits == nil { await search() }
+        // Unless another issue was opened meanwhile.
+        if text == query, open?.link == shown, let hit = hits?.first { openIssue(IssueLink(key: hit.key)) }
     }
 
     // MARK: Writing

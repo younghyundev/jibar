@@ -12,9 +12,9 @@ import WebKit
 
     /// What `expression` gives on the filled page.
     private func evaluate(_ expression: String, bodies: [String]) async throws -> String? {
-        let comments = bodies.enumerated().map { Comment(id: "\($0.offset)", author: "작성자\($0.offset)", created: nil, edited: false, html: $0.element) }
+        let comments = bodies.enumerated().map { Comment(id: "\($0.offset)", author: "작성자\($0.offset)", created: nil, edited: false, body: .jira($0.element)) }
         let issue = Issue(key: "AB-1", summary: "", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil,
-                          reporter: nil, updated: nil, descriptionHTML: "<p>설명</p>")
+                          reporter: nil, updated: nil, description: .jira("<p>설명</p>"))
         let page = IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: comments.count), focus: nil, site: site)
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false

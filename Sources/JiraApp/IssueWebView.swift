@@ -7,6 +7,7 @@ struct IssueWebView: NSViewRepresentable {
     let page: IssuePage.Page
     let focus: String?
     let client: JiraClient
+    let zoom: Double
     let openIssue: (IssueLink) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -25,6 +26,7 @@ struct IssueWebView: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        if view.pageZoom != zoom { view.pageZoom = zoom }
         guard coordinator.shown != page else { return }
         coordinator.shown = page
         coordinator.failed = false

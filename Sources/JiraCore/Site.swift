@@ -30,4 +30,9 @@ public struct Site: Equatable, Sendable {
 public struct IssueLink: Equatable, Sendable {
     public let key: String
     public let commentID: String?
+
+    public init(key: String, commentID: String? = nil) {
+        self.key = key
+        self.commentID = commentID
+    }
 }

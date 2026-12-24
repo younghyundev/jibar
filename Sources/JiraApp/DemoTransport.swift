@@ -8,6 +8,10 @@ struct DemoTransport: Transport {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = request.url!
         let answer: Any = switch url.lastPathComponent {
+        case "search" where url.path().hasSuffix("project/search"): ["values": [["key": "DEMO"]]]
+        case "jql": ["issues": [("DEMO-7", "첨부 목록 정렬", "완료", "done"), ("DEMO-1", "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "작업 중", "indeterminate")].map {
+            ["key": $0.0, "fields": ["summary": $0.1, "status": ["name": $0.2, "statusCategory": ["key": $0.3]], "updated": "2026-12-23T10:00:00.000+0900"]] as [String: Any]
+        }]
         case "tenant_info": ["cloudId": "demo"]
         case "graphql": inbox
         case "comment" where request.httpMethod == "POST": ["id": "2"]
@@ -17,16 +21,26 @@ struct DemoTransport: Transport {
         default: ["key": url.lastPathComponent, "fields": [
             "summary": "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "status": ["name": "작업 중", "statusCategory": ["key": "indeterminate"]],
             "issuetype": ["name": "작업"], "priority": ["name": "Medium"], "assignee": ["displayName": "이하늘"],
-            "reporter": ["displayName": "박가람"], "updated": "2026-12-24T10:00:00.000+0900"],
-            "renderedFields": ["description": """
-            <h2>배경</h2><p>첨부가 없으면 <tt>undefined</tt>가 그대로 보입니다.</p>
-            <table><tbody><tr><th>상황</th><th>지금</th><th>바꿀 모습</th></tr><tr><td>첨부 없음</td><td>undefined</td><td>「첨부 없음」</td></tr></tbody></table>
-            <pre>if (!files.length) return &lt;Empty /&gt;</pre>
-            """]]
+            "reporter": ["displayName": "박가람"], "updated": "2026-12-24T10:00:00.000+0900",
+            "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))]]
         }
         return (try JSONSerialization.data(withJSONObject: answer),
                 HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
+
+    private static let document = """
+    {"type":"doc","content":[
+    {"type":"heading","attrs":{"level":3},"content":[{"type":"text","text":"배경"}]},
+    {"type":"paragraph","content":[{"type":"text","text":"첨부가 없으면 "},{"type":"text","text":"undefined","marks":[{"type":"code"}]},{"type":"text","text":"가 그대로 보입니다. "},{"type":"mention","attrs":{"text":"@이하늘"}},{"type":"text","text":" "},{"type":"status","attrs":{"text":"확인 필요","color":"yellow"}}]},
+    {"type":"panel","attrs":{"panelType":"info"},"content":[{"type":"paragraph","content":[{"type":"text","text":"모바일 화면은 다른 이슈에서 다룹니다."}]}]},
+    {"type":"heading","attrs":{"level":3},"content":[{"type":"text","text":"할 일"}]},
+    {"type":"taskList","content":[{"type":"taskItem","attrs":{"state":"DONE"},"content":[{"type":"text","text":"문구 정하기"}]},{"type":"taskItem","attrs":{"state":"TODO"},"content":[{"type":"text","text":"빈 상태 화면 넣기"}]}]},
+    {"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"상황"}]}]},{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"지금"}]}]},{"type":"tableHeader","content":[{"type":"paragraph","content":[{"type":"text","text":"바꿀 모습"}]}]}]},
+    {"type":"tableRow","content":[{"type":"tableCell","content":[{"type":"paragraph","content":[{"type":"text","text":"첨부 없음"}]}]},{"type":"tableCell","attrs":{"background":"#ffebe6"},"content":[{"type":"paragraph","content":[{"type":"text","text":"undefined"}]}]},{"type":"tableCell","content":[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"「첨부 없음」"}]}]}]}]}]}]},
+    {"type":"codeBlock","content":[{"type":"text","text":"if (!files.length)\\n  return <Empty />"}]},
+    {"type":"expand","attrs":{"title":"참고"},"content":[{"type":"paragraph","content":[{"type":"text","text":"접힌 내용"}]}]},
+    {"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"빈 칸보다 문구가 낫습니다."}]}]}]}
+    """
 
     func image(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) { throw URLError(.resourceUnavailable) }
 

@@ -35,7 +35,7 @@ import Testing
         transport.on("/rest/api/3/issue/AB-1", issueJSON)
         transport.on("/rest/api/3/issue/AB-1/comment", commentsJSON)
         let issue = try await client(transport).issue("AB-1")
-        #expect(issue.status == "작업 중" && issue.assignee == nil && issue.descriptionHTML == "<p>본문</p>")
+        #expect(issue.status == "작업 중" && issue.assignee == nil && issue.description == .jira("<p>본문</p>"))
         let page = try await client(transport).comments("AB-1")
         #expect(page.comments.map(\.id) == ["1", "2"] && page.comments.map(\.edited) == [true, false] && page.olderCount == 1)
     }

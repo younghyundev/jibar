@@ -10,6 +10,8 @@ final class Session {
     /// Set by the menu bar label, the one view that always exists.
     @ObservationIgnored var openWindow: () -> Void = {}
     @ObservationIgnored private let transport: Transport = CommandLine.arguments.contains("--demo") ? DemoTransport() : NetworkTransport()
+    /// Goes up when the search field should take the keyboard.
+    var findRequests = 0
     private static let siteKey = "site"
     private static let emailKey = "email"
     private static let bannerLimit = 3

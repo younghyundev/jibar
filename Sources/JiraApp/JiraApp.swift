@@ -11,11 +11,16 @@ struct JiraApp: App {
             MainView(session: delegate.session)
         }
         .defaultSize(width: 1080, height: 720)
+        .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .toolbar) {
                 Button("새로고침") { delegate.session.reload() }.keyboardShortcut("r")
             }
+            CommandGroup(replacing: .textEditing) {
+                Button("이슈 찾기") { delegate.session.findRequests += 1 }.keyboardShortcut("f")
+            }
+            ZoomCommands()
         }
 
         MenuBarExtra {

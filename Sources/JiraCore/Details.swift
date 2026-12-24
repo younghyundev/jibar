@@ -1,0 +1,173 @@
+import Foundation
+
+/// A person, priority, component or version, as Jira names it and as it wants it back.
+public struct Choice: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) { self.id = id; self.name = name }
+}
+
+/// A step the issue's workflow offers now.
+public struct Move: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    /// The status it leads to.
+    public let status: String
+    /// Jira asks for more on the way (a screen with a required field), which this app can't.
+    public let needsMore: Bool
+}
+
+/// What the side panel shows about an issue, and what of it may be changed.
+public struct Details: Equatable, Sendable {
+    public enum Field: Hashable, Sendable { case assignee, reporter, priority, labels, components, versions, start, due }
+
+    public var assignee: Choice?
+    public var reporter: Choice?
+    public var priority: Choice?
+    public var labels: [String] = []
+    public var components: [Choice] = []
+    public var versions: [Choice] = []
+    /// Days as Jira writes them, "2026-12-24".
+    public var start: String?
+    public var due: String?
+    public var sprint: String?
+    public var parent: Hit?
+    public var created: Date?
+
+    public var editable: Set<Field> = []
+    public var priorities: [Choice] = []
+    public var allComponents: [Choice] = []
+    /// Those not archived or released.
+    public var openVersions: [Choice] = []
+    public var needsComponent = false
+    public var moves: [Move] = []
+    /// The start date is a custom field, so its ID differs between sites.
+    var startField: String?
+    public var hasStart: Bool { startField != nil }
+
+    public init() {}
+}
+
+/// One change to an issue. Those to lists add or remove a single item, so what others changed meanwhile stays.
+public enum Edit: Equatable, Sendable {
+    case move(Move)
+    case assignee(Choice?)
+    case reporter(Choice)
+    case priority(Choice)
+    case label(String, isOn: Bool)
+    case component(Choice, isOn: Bool)
+    case version(Choice, isOn: Bool)
+    case start(String?)
+    case due(String?)
+
+    /// Whether what this replaces is the same in both. Lists change one item at a time, so there nothing is lost.
+    func replacesTheSame(in old: Issue, and new: Issue) -> Bool {
+        switch self {
+        case .move: old.status == new.status
+        case .assignee: old.details.assignee?.id == new.details.assignee?.id
+        case .reporter: old.details.reporter?.id == new.details.reporter?.id
+        case .priority: old.details.priority?.id == new.details.priority?.id
+        case .start: old.details.start == new.details.start
+        case .due: old.details.due == new.details.due
+        case .label, .component, .version: true
+        }
+    }
+
+    /// The body for Jira. Nil when the site has no such field.
+    func body(startField: String?) -> [String: Any]? {
+        func set(_ field: String, _ value: Any?) -> [String: Any] { ["fields": [field: value ?? NSNull()]] }
+        func toggle(_ field: String, _ value: Any, _ isOn: Bool) -> [String: Any] { ["update": [field: [[isOn ? "add" : "remove": value]]]] }
+        return switch self {
+        case .move(let move): ["transition": ["id": move.id]]
+        case .assignee(let person): set("assignee", person.map { ["accountId": $0.id] })
+        case .reporter(let person): set("reporter", ["accountId": person.id])
+        case .priority(let priority): set("priority", ["id": priority.id])
+        case .label(let label, let isOn): toggle("labels", label, isOn)
+        case .component(let item, let isOn): toggle("components", ["id": item.id], isOn)
+        case .version(let item, let isOn): toggle("fixVersions", ["id": item.id], isOn)
+        case .start(let day): startField.map { set($0, day) }
+        case .due(let day): set("duedate", day)
+        }
+    }
+}
+
+extension Details {
+    private typealias Object = [String: Any]
+
+    /// From an issue asked for with its fields, `editmeta` and `transitions`. What is missing or odd is left out.
+    init(issue: [String: Any]) {
+        let fields = issue["fields"] as? Object ?? [:]
+        let meta = ((issue["editmeta"] as? Object)?["fields"] as? Object ?? [:]).compactMapValues { $0 as? Object }
+        func custom(_ suffix: String) -> [String] {
+            meta.filter { (($0.value["schema"] as? Object)?["custom"] as? String)?.hasSuffix(suffix) == true }.keys.sorted()
+        }
+        func choices(_ value: Any?) -> [Choice] { (value as? [Object] ?? []).compactMap(Self.choice) }
+        assignee = Self.person(fields["assignee"])
+        reporter = Self.person(fields["reporter"])
+        priority = (fields["priority"] as? Object).flatMap(Self.choice)
+        labels = fields["labels"] as? [String] ?? []
+        components = choices(fields["components"])
+        versions = choices(fields["fixVersions"])
+        due = fields["duedate"] as? String
+        // With two of that name there is no telling which one is meant.
+        let starts = custom(":datepicker").filter { ["시작 날짜", "Start date"].contains(meta[$0]?["name"] as? String) }
+        startField = starts.count == 1 ? starts[0] : nil
+        start = startField.flatMap { fields[$0] as? String }
+        let sprints = custom(":gh-sprint").first.flatMap { fields[$0] as? [Object] } ?? []
+        sprint = (sprints.last { $0["state"] as? String != "closed" } ?? sprints.last)?["name"] as? String
+        parent = (fields["parent"] as? Object).flatMap(Self.hit)
+        created = JiraDate.parse(fields["created"] as? String)
+
+        let names: [(Field, String?)] = [(.assignee, "assignee"), (.reporter, "reporter"), (.priority, "priority"), (.labels, "labels"),
+                                         (.components, "components"), (.versions, "fixVersions"), (.start, startField), (.due, "duedate")]
+        editable = Set(names.filter { field, name in
+            let operations = Set(name.flatMap { meta[$0]?["operations"] as? [String] } ?? [])
+            // As `Edit.body` asks: lists one item at a time, the others as a whole.
+            return operations.isSuperset(of: [.labels, .components, .versions].contains(field) ? ["add", "remove"] : ["set"])
+        }.map(\.0))
+        priorities = choices(meta["priority"]?["allowedValues"])
+        allComponents = choices(meta["components"]?["allowedValues"])
+        needsComponent = meta["components"]?["required"] as? Bool ?? false
+        openVersions = choices((meta["fixVersions"]?["allowedValues"] as? [Object])?.filter {
+            $0["released"] as? Bool != true && $0["archived"] as? Bool != true
+        })
+        moves = (issue["transitions"] as? [Object] ?? []).compactMap { item in
+            guard let id = item["id"] as? String, let name = item["name"] as? String else { return nil }
+            let asked = (item["fields"] as? Object ?? [:]).values.compactMap { $0 as? Object }
+            return Move(id: id, name: name, status: (item["to"] as? Object)?["name"] as? String ?? name,
+                        needsMore: asked.contains { $0["required"] as? Bool == true && $0["hasDefaultValue"] as? Bool != true })
+        }
+    }
+
+    private static func choice(_ item: Object) -> Choice? {
+        guard let id = item["id"] as? String, let name = item["name"] as? String else { return nil }
+        return Choice(id: id, name: name)
+    }
+
+    static func person(_ value: Any?) -> Choice? {
+        guard let item = value as? Object, let id = item["accountId"] as? String else { return nil }
+        return Choice(id: id, name: item["displayName"] as? String ?? "알 수 없는 사용자")
+    }
+
+    private static func hit(_ item: Object) -> Hit? {
+        guard let key = item["key"] as? String else { return nil }
+        let fields = item["fields"] as? Object ?? [:], status = fields["status"] as? Object
+        return Hit(key: key, summary: fields["summary"] as? String ?? "", type: nil, status: status?["name"] as? String ?? "",
+                   statusCategory: (status?["statusCategory"] as? Object)?["key"] as? String, updated: nil)
+    }
+}
+
+/// A day without a time, as Jira's date fields have it.
+public enum JiraDay {
+    private static func formatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }
+
+    public static func date(_ text: String) -> Date? { formatter().date(from: text) }
+    public static func text(_ date: Date) -> String { formatter().string(from: date) }
+}

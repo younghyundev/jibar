@@ -37,19 +37,55 @@ struct Sidebar: View {
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
-        @Bindable var model = session.model
-        Group {
-            if model.query.allSatisfy(\.isWhitespace) { NoticeList(model: model) } else { HitList(model: model) }
+        let model = session.model
+        // Not `searchable`: in a sidebar its field belongs to the list below it, so typing would end when the lists swap.
+        VStack(spacing: 0) {
+            SearchField(model: model, isFocused: $isSearchFocused).padding(.horizontal, 12).padding(.vertical, 8)
+            if model.query.allSatisfy(\.isWhitespace) {
+                TabPicker(tab: Binding(get: { model.tab }, set: { model.tab = $0 }), unread: model.unreadText).padding(.horizontal, 12).padding(.bottom, 8)
+                switch model.tab {
+                case .notices: NoticeList(model: model)
+                case .work: WorkList(model: model)
+                }
+            } else {
+                HitList(model: model)
+            }
         }
-        .searchable(text: $model.query, placement: .sidebar, prompt: "티켓 번호나 제목")
-        .searchFocused($isSearchFocused)
-        .onSubmit(of: .search) { Task { await model.goToQuery() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Failed after the issue was left.
+            ForEach(model.failedElsewhere, id: \.self) { key in
+                Button { model.openIssue(IssueLink(key: key)) } label: { NoteBar(text: "\(key): 변경이 저장되지 않았을 수 있습니다. 눌러서 확인하세요.") }.buttonStyle(.plain)
+            }
+        }
         .onChange(of: session.findRequests) { isSearchFocused = true }
         .task(id: model.query) {
             // Wait for a pause in the typing.
-            if !model.query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            if !model.query.isEmpty { try? await Task.sleep(for: .milliseconds(400)) }
             if !Task.isCancelled, model.isAwaitingHits { await model.search() }
         }
+    }
+}
+
+struct SearchField: View {
+    @Bindable var model: AppModel
+    @FocusState.Binding var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField("이슈 찾기", text: $model.query, prompt: Text("티켓 번호나 제목"))
+                .textFieldStyle(.plain).labelsHidden().focused($isFocused)
+                .onSubmit { Task { await model.goToQuery() } }
+                .onExitCommand { model.query = "" }
+            if !model.query.isEmpty {
+                Button("지우기", systemImage: "xmark.circle.fill") { model.query = ""; isFocused = true }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("지우기 (esc)")
+            }
+        }
+        .scaledFont(13).padding(.horizontal, 8).padding(.vertical, 6)
+        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: isFocused ? 2 : 0) }
+        .contentShape(.rect).onTapGesture { isFocused = true }
     }
 }
 
@@ -76,18 +112,18 @@ struct HitList: View {
                 ContentUnavailableView("찾은 이슈가 없습니다", systemImage: "magnifyingglass", description: Text("번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다."))
             }
         }
-        .navigationTitle("검색")
     }
 }
 
 struct HitRow: View {
     let hit: Hit
+    var showsStatus = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(hit.key).monospacedDigit()
-                StatusLabel(name: hit.status, category: hit.statusCategory)
+                if showsStatus { StatusLabel(name: hit.status, category: hit.statusCategory) }
                 Spacer(minLength: 4)
                 if let updated = hit.updated { Text(shortTime(updated)).scaledFont(10).monospacedDigit() }
             }
@@ -135,8 +171,6 @@ struct NoticeList: View {
                 NoteBar(text: text)
             }
         }
-        .navigationTitle("알림")
-        .navigationSubtitle(model.unreadText.map { "안 읽음 \($0)" } ?? "")
     }
 }
 
@@ -166,14 +200,51 @@ struct NoticeRow: View {
 struct DetailView: View {
     let model: AppModel
     @AppStorage(Zoom.key) private var zoom = 1.0
+    @AppStorage(DetailsPanel.shownKey) private var showsDetails = true
+    @State private var width = CGFloat.infinity
+    private var isNarrow: Bool { width < panelWidth + 320 }
+    @State private var showsInstead = false
+    private var panelWidth: CGFloat { 280 * max(1, zoom) }
 
     var body: some View {
+        // Not `inspector`: inside this split view its toolbar separator collides with the sidebar's and the app dies (macOS 15.5).
+        VStack(spacing: 0) {
+            // Above both, so it shows whichever of them does.
+            if let open = model.open, let issue = open.issue {
+                if let error = open.error { NoteBar(text: error) }
+                if let error = model.editError(issue.key) { NoteBar(text: error) }
+            }
+            columns
+        }
+        .navigationTitle(model.open.map { $0.issue?.summary ?? $0.link.key } ?? "Jira")
+        .navigationSubtitle(model.open?.issue.map { "\($0.key) · \($0.status)" } ?? "")
+        .onChange(of: model.open?.link) { showsInstead = false }
+            .toolbar {
+                if let open = model.open, let url = model.client?.site.issueURL(open.link.key) {
+                    Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.help("브라우저에서 열기")
+                    Button("세부정보", systemImage: "sidebar.right") { if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() } }
+                        .help((isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기" : "세부정보 보기").disabled(open.issue == nil)
+                }
+            }
+    }
+
+    private var columns: some View {
+        HStack(spacing: 0) {
+            // Without the room for both, the details take the place of the text while they are asked for.
+            if !(isNarrow && showsInstead && model.open?.issue != nil) { content.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if isNarrow ? showsInstead : showsDetails, let issue = model.open?.issue, let account = model.client?.account {
+                if !isNarrow { Divider() }
+                DetailsPanel(model: model, issue: issue, account: account).id(issue.key).frame(maxWidth: isNarrow ? .infinity : panelWidth)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    @ViewBuilder private var content: some View {
         if let open = model.open {
             VStack(spacing: 0) {
                 if let issue = open.issue, let comments = open.comments, let client = model.client {
-                    IssueHeader(issue: issue, url: client.site.issueURL(issue.key))
-                    Divider()
-                    if let error = open.error { NoteBar(text: error) }
                     IssueWebView(page: IssuePage.page(issue: issue, comments: comments, focus: open.focus, site: client.site),
                                  focus: open.focus, client: client, zoom: zoom, openIssue: model.openIssue)
                     Divider()
@@ -189,8 +260,6 @@ struct DetailView: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .navigationTitle(open.link.key)
-            .navigationSubtitle(open.isLoading && open.issue != nil ? "불러오는 중…" : "")
         } else if let notice = model.selected {
             ContentUnavailableView {
                 Label(notice.title, systemImage: "bell")
@@ -198,42 +267,8 @@ struct DetailView: View {
                 if let url = notice.url { Button("브라우저에서 열기") { openInBrowser(url) } }
             }
         } else {
-            ContentUnavailableView("알림을 선택하세요", systemImage: "bell")
+            ContentUnavailableView("알림이나 작업을 선택하세요", systemImage: "bell")
         }
-    }
-}
-
-struct IssueHeader: View {
-    let issue: Issue
-    let url: URL
-
-    @ViewBuilder private var people: some View {
-        Text("담당 \(issue.assignee ?? "없음")")
-        if let reporter = issue.reporter { Text("보고 \(reporter)") }
-        if let updated = issue.updated { Text("수정 \(shortTime(updated))") }
-    }
-
-    @ViewBuilder private var state: some View {
-        StatusLabel(name: issue.status, category: issue.statusCategory)
-        Text([issue.type, issue.priority].compactMap { $0 }.joined(separator: " · "))
-    }
-
-    var body: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(issue.summary).scaledFont(17, .semibold).lineLimit(3).help(issue.summary)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { state; people }
-                    VStack(alignment: .leading, spacing: 4) { HStack(spacing: 16) { state }; HStack(spacing: 16) { people } }
-                    VStack(alignment: .leading, spacing: 4) { HStack(spacing: 16) { state }; people }
-                }
-                .scaledFont(12).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-            Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.labelStyle(.iconOnly).help("브라우저에서 열기")
-        }
-        .padding(.horizontal, 24).padding(.vertical, 16)
     }
 }
 
@@ -256,7 +291,10 @@ struct Composer: View {
                         }
                     }
                     .accessibilityLabel("댓글")
-                Button(model.isSending(key) ? "보내는 중…" : "보내기") { Task { await model.sendComment(to: key) } }
+                Button { Task { await model.sendComment(to: key) } } label: {
+                    Text(model.isSending(key) ? "보내는 중…" : "보내기").scaledFont(14, .medium).padding(.horizontal, 8).frame(minWidth: 64, minHeight: 28)
+                }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
                     .keyboardShortcut(.return, modifiers: .command).disabled(!model.canSend(key)).help("보내기 (⌘↩)")
             }
         }

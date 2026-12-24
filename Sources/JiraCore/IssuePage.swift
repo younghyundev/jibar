@@ -15,23 +15,31 @@ public enum IssuePage {
     }
 
     public static func page(issue: Issue, comments: CommentPage, focus: String?, site: Site) -> Page {
-        let bodies = ([issue.description] + comments.comments.map(\.body)).filter { !$0.isBuilt }.map { prepare($0.html, site: site) }
+        let threads = CommentThread.threads(comments.comments)
+        // In the order they have on the page.
+        let shown = threads.flatMap { ($0.first.map { [$0] } ?? []) + $0.replies }
+        let bodies = ([issue.description] + shown.map(\.body)).filter { !$0.isBuilt }.map { prepare($0.html, site: site) }
         func body(_ text: RichText) -> String { "<div class=\"body\(text.isBuilt ? "" : " raw")\">\(text.isBuilt ? text.html : "")</div>" }
         let description = issue.description.html.isEmpty ? "<p class=\"empty\">설명이 없습니다.</p>" : ""
         let older = comments.olderCount > 0
             ? "<p class=\"empty\">이전 댓글 \(comments.olderCount)개는 브라우저에서 볼 수 있습니다.</p>" : ""
-        let list = comments.comments.map { comment in
+        func article(_ comment: Comment) -> String {
             """
             <article id="comment-\(HTML.escape(comment.id))" class="comment\(comment.id == focus ? " focus" : "")">
             <header><b>\(HTML.escape(comment.author))</b> <time>\(HTML.escape(format(comment.created)))\(comment.edited ? " · 수정됨" : "")</time></header>
             \(body(comment.body))
             </article>
             """
+        }
+        let list = threads.map { thread in
+            let replies = thread.replies.isEmpty ? "" : "<div class=\"replies\">\(thread.replies.map(article).joined())</div>"
+            return "<div class=\"thread\">\(thread.first.map(article) ?? "<p class=\"empty\">이전 댓글에 달린 답글</p>")\(replies)</div>"
         }.joined()
         let html = """
         <!doctype html><html lang="ko"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
+        <h1 class="title">\(HTML.escape(issue.summary))</h1>
         <section>\(description)\(body(issue.description))</section>
         <h2 class="part">댓글 \(comments.total)</h2>\(older)\(list.isEmpty ? "<p class=\"empty\">댓글이 없습니다.</p>" : list)
         </body></html>
@@ -147,7 +155,9 @@ public enum IssuePage {
     img.icon { width: 16px; height: 16px; vertical-align: -3px; }
     .part { font-size: 16px; line-height: 20px; margin: 32px 0 0; padding-top: 20px; border-top: 1px solid var(--border); clear: both; }
     .empty, time { color: var(--subtlest); } time { font-size: 12px; margin-left: 4px; font-variant-numeric: tabular-nums; }
-    .comment { padding: 12px 0; display: flow-root; } .comment + .comment { border-top: 1px solid var(--border); }
-    .focus { margin: 12px -12px 0; padding: 12px; background: var(--chosen); border-color: transparent; border-radius: 8px; } .comment.focus + .comment { border-color: transparent; }
+    .title { margin: 0 0 20px; text-wrap: pretty; }
+    .thread { padding: 12px 0; } .thread + .thread { border-top: 1px solid var(--border); } .thread > .empty { margin: 0; }
+    .comment { padding: 4px 0; display: flow-root; } .replies { margin: 8px 0 0 8px; padding-left: 20px; border-left: 2px solid var(--border); } .replies .comment + .comment { margin-top: 8px; }
+    .focus { margin: 0 -12px; padding: 8px 12px; background: var(--chosen); border-radius: 8px; }
     """
 }

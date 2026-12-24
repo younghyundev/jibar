@@ -1,0 +1,58 @@
+import Foundation
+
+/// My issues that have one status.
+public struct StatusGroup: Equatable, Sendable, Identifiable {
+    public var id: String { status }
+    public let status: String
+    public let category: String?
+    public let issues: [Hit]
+
+    /// What is under way first, then what waits, then what is done. Within these the order of `hits` stays.
+    public static func groups(_ hits: [Hit]) -> [StatusGroup] {
+        let rank = ["indeterminate": 0, "new": 1, "done": 2]
+        var order: [String] = []
+        for hit in hits where !order.contains(hit.status) { order.append(hit.status) }
+        let groups = order.map { status in
+            let issues = hits.filter { $0.status == status }
+            return StatusGroup(status: status, category: issues[0].statusCategory, issues: issues)
+        }
+        return (0...3).flatMap { place in groups.filter { rank[$0.category ?? "", default: 3] == place } }
+    }
+}
+
+/// A comment and the replies to it, oldest first.
+struct CommentThread: Equatable {
+    /// Nil when it is older than the comments that were loaded.
+    let first: Comment?
+    var replies: [Comment]
+
+    static func threads(_ comments: [Comment]) -> [CommentThread] {
+        let parents = Dictionary(comments.map { ($0.id, $0.parentID) }, uniquingKeysWith: { first, _ in first })
+        /// The comment the thread starts with; a reply to a reply belongs to the same one.
+        func root(_ comment: Comment) -> String {
+            var id = comment.id, seen: Set<String> = []
+            while seen.insert(id).inserted, let parent = parents[id] ?? nil { id = parent }
+            return id
+        }
+        var threads: [CommentThread] = [], places: [String: Int] = [:]
+        for comment in comments where comment.parentID == nil {
+            places[comment.id] = threads.count
+            threads.append(CommentThread(first: comment, replies: []))
+        }
+        var older: [CommentThread] = []
+        var olderPlaces: [String: Int] = [:]
+        for comment in comments where comment.parentID != nil {
+            let id = root(comment)
+            if let place = places[id] {
+                threads[place].replies.append(comment)
+            } else if let place = olderPlaces[id] {
+                older[place].replies.append(comment)
+            } else {
+                olderPlaces[id] = older.count
+                older.append(CommentThread(first: nil, replies: [comment]))
+            }
+        }
+        // Their first comments are older than all that is here.
+        return older + threads
+    }
+}

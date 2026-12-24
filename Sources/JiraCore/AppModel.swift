@@ -15,6 +15,8 @@ public final class AppModel {
         public var isLoading = true
     }
 
+    public enum Tab: String, Sendable { case notices, work }
+
     public private(set) var phase = Phase.starting
     public private(set) var notices: [Notice] = []
     public private(set) var usesFallback = false
@@ -22,6 +24,11 @@ public final class AppModel {
     public private(set) var listError: String?
     public private(set) var selectedID: Notice.ID?
     public private(set) var open: OpenIssue?
+    public var tab = Tab.notices
+    /// My issues that aren't done. Nil before the first look.
+    public private(set) var work: [Hit]?
+    public private(set) var workError: String?
+    public var workGroups: [StatusGroup] { StatusGroup.groups(work ?? []) }
     /// What the search field says.
     public var query = ""
     /// Nil while nothing was searched for.
@@ -35,6 +42,8 @@ public final class AppModel {
     private var drafts: [CommentSlot: String] = [:]
     private var sending: Set<CommentSlot> = []
     private var sendErrors: [CommentSlot: String] = [:]
+    private var edits: [CommentSlot: Edit] = [:]
+    private var editErrors: [CommentSlot: String] = [:]
 
     public private(set) var client: JiraClient?
     /// Called with the notices that arrived since the last look.
@@ -53,6 +62,9 @@ public final class AppModel {
     @ObservationIgnored private var projects: [String]?
     @ObservationIgnored private var running: (text: String, session: Int, task: Task<Void, Never>)?
     @ObservationIgnored private var isRefreshing = false
+    @ObservationIgnored private var isLoadingWork = false
+    @ObservationIgnored private var looksAgain = false
+    @ObservationIgnored private var labels: [String]?
     /// Changes with every login, so an answer to an earlier one is dropped.
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var inboxFailures = 0
@@ -89,16 +101,19 @@ public final class AppModel {
     public func connect(_ client: JiraClient) {
         stop()
         self.client = client
-        session += 1; inboxFailures = 0; isRefreshing = false
+        session += 1; inboxFailures = 0; isRefreshing = false; isLoadingWork = false
         cloudID = nil; seen = [:]; readHere = [:]; quietUntil = .distantPast; pendingRead = nil
         notices = []; selectedID = nil; open = nil
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
+        work = nil; workError = nil; labels = nil
         listError = nil; usesFallback = false; hasMoreUnread = false
         phase = .ready
         if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url) }
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 guard let wait = await self?.refresh() else { return }
+                // Kept fresh once someone has looked at it.
+                if self?.work != nil || self?.workError != nil { await self?.refreshWork() }
                 try? await Task.sleep(for: .seconds(wait))
             }
         }
@@ -189,12 +204,42 @@ public final class AppModel {
         if !fresh.isEmpty { onNew(fresh) }
     }
 
+    /// Reads my issues. Keeps the old list when that fails. `again`: a look that is under way may have
+    /// missed what just changed, so look once more after it.
+    public func refreshWork(again: Bool = false) async {
+        // On its own: the view that asked may close before the answer, which others wait for too.
+        await Task { await lookAtWork(again: again) }.value
+    }
+
+    private func lookAtWork(again: Bool) async {
+        guard let client, phase == .ready else { return }
+        if isLoadingWork { looksAgain = looksAgain || again; return }
+        isLoadingWork = true
+        let session = session
+        defer { if session == self.session { isLoadingWork = false } }
+        repeat {
+            looksAgain = false
+            let quiet = quietUntil.timeIntervalSinceNow
+            guard quiet <= 0 else { workError = JiraError.rateLimited(retryAfter: quiet).localizedDescription; return }
+            do {
+                let found = try await client.myWork()
+                guard session == self.session else { return }
+                work = found; workError = nil
+            } catch is CancellationError {
+            } catch {
+                guard session == self.session else { return }
+                if case JiraError.rateLimited(let wait) = error { quietUntil = Date.now.addingTimeInterval(wait) }
+                workError = error.localizedDescription
+            }
+        } while looksAgain
+    }
+
     // MARK: Reading
 
     public func select(_ id: Notice.ID?) {
         selectedID = id
         guard let notice = selected else { return }
-        if let link = notice.issue { openIssue(link) } else { loading?.cancel(); open = nil }
+        if let link = notice.issue { openIssue(link) } else { loading?.cancel(); leave(); open = nil }
         Task { await markRead(notice.id) }
     }
 
@@ -231,8 +276,14 @@ public final class AppModel {
     public func openIssue(_ link: IssueLink) {
         // Following a link leaves the notice, so the list doesn't point at another issue than the one shown.
         if selected?.issue?.key != link.key { selectedID = nil }
+        leave()
         open = OpenIssue(link: link, focus: link.commentID)
         reloadIssue()
+    }
+
+    /// A failed change was shown with its issue; it needn't be told again.
+    private func leave() {
+        if let key = open?.issue?.key { editErrors[slot(key)] = nil }
     }
 
     public func reloadIssue() {
@@ -240,16 +291,20 @@ public final class AppModel {
         guard let link = open?.link, let client else { return }
         open?.isLoading = true
         loading = Task {
+            @MainActor func isCurrent() -> Bool { !Task.isCancelled && open?.link == link }
+            async let comments = client.comments(link.key)
+            var failure: Error?
+            // Each on its own: without the comments the issue is still shown as it is now.
             do {
-                async let issue = client.issue(link.key)
-                async let comments = client.comments(link.key)
-                let loaded = try await (issue, comments)
-                guard !Task.isCancelled, open?.link == link else { return }
-                open?.issue = loaded.0; open?.comments = loaded.1; open?.error = nil; open?.isLoading = false
-            } catch {
-                guard !Task.isCancelled, open?.link == link else { return }
-                open?.error = error.localizedDescription; open?.isLoading = false
-            }
+                let issue = try await client.issue(link.key)
+                if isCurrent() { open?.issue = issue }
+            } catch { failure = error }
+            do {
+                let page = try await comments
+                if isCurrent() { open?.comments = page }
+            } catch { failure = failure ?? error }
+            guard isCurrent() else { return }
+            open?.error = failure?.localizedDescription; open?.isLoading = false
         }
     }
 
@@ -304,6 +359,58 @@ public final class AppModel {
         if isAwaitingHits || hits == nil { await search() }
         // Unless another issue was opened meanwhile.
         if text == query, open?.link == shown, let hit = hits?.first { openIssue(IssueLink(key: hit.key)) }
+    }
+
+    // MARK: Details
+
+    /// The change to the issue that is being saved.
+    public func saving(_ key: String) -> Edit? { edits[slot(key)] }
+    public func editError(_ key: String) -> String? { editErrors[slot(key)] }
+    /// Issues left while a change was being saved, which then failed or may have.
+    public var failedElsewhere: [String] {
+        editErrors.keys.filter { $0.account == client?.account && $0.key != open?.issue?.key }.map(\.key).sorted()
+    }
+
+    /// Saves one change, then reads the issue again to show what Jira made of it. `issue` and `account` are
+    /// those the change was chosen for: another may be open by the time this runs.
+    public func edit(_ edit: Edit, of issue: Issue, account: String) async {
+        guard let client, client.account == account else { return }
+        let slot = CommentSlot(account: account, key: issue.key)
+        // One at a time, also when the issue was left and opened again meanwhile.
+        guard edits[slot] == nil else { return }
+        edits[slot] = edit; editErrors[slot] = nil
+        defer { edits[slot] = nil }
+        do {
+            guard edit.replacesTheSame(in: issue, and: try await client.issue(issue.key)) else { throw JiraError.changedMeanwhile }
+            try await client.edit(edit, of: issue)
+        } catch JiraError.unconfirmed {
+            // Not "failed": it may have been saved.
+            editErrors[slot] = JiraError.unconfirmed.localizedDescription
+        } catch {
+            editErrors[slot] = "바꾸지 못했습니다. \(error.localizedDescription)"
+        }
+        guard self.client?.account == account else { return }
+        // Jira's key differs from the link's when the issue has moved to another project.
+        if open?.issue?.key == issue.key || open?.link.key == issue.key {
+            reloadIssue()
+            await loading?.value
+        }
+        if work != nil || isLoadingWork { await refreshWork(again: true) }
+    }
+
+    /// People by name; with a key, only those the issue can be given to.
+    public func people(_ name: String, assignableTo key: String?) async throws -> [Choice] {
+        guard let client else { return [] }
+        return try await client.people(name, assignableTo: key)
+    }
+
+    /// The labels in use on the site; read once per login.
+    public func knownLabels() async throws -> [String] {
+        if let labels { return labels }
+        guard let client else { return [] }
+        let session = session, found = try await client.labels()
+        if session == self.session { labels = found }
+        return found
     }
 
     // MARK: Writing

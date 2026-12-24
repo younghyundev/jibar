@@ -17,7 +17,7 @@ final class FakeTransport: Transport, @unchecked Sendable {
 
     static func key(_ request: URLRequest) -> String {
         if request.url == JiraClient.graphQL { return body(request)["operationName"] as! String }
-        return (request.httpMethod == "POST" ? "POST " : "") + request.url!.path()
+        return (request.httpMethod == "GET" ? "" : request.httpMethod! + " ") + request.url!.path()
     }
     static func body(_ request: URLRequest) -> [String: Any] {
         try! JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]

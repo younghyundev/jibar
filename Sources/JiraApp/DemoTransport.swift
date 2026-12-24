@@ -9,20 +9,30 @@ struct DemoTransport: Transport {
         let url = request.url!
         let answer: Any = switch url.lastPathComponent {
         case "search" where url.path().hasSuffix("project/search"): ["values": [["key": "DEMO"]]]
-        case "jql": ["issues": [("DEMO-7", "첨부 목록 정렬", "완료", "done"), ("DEMO-1", "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "작업 중", "indeterminate")].map {
+        case "jql": ["issues": [("DEMO-7", "첨부 목록 정렬", "완료", "done"), ("DEMO-1", "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "작업 중", "indeterminate"),
+                                   ("DEMO-3", "로그인 화면 문구 수정", "대기 중", "new"), ("DEMO-4", "알림 설정 화면", "작업 중", "indeterminate")].map {
             ["key": $0.0, "fields": ["summary": $0.1, "status": ["name": $0.2, "statusCategory": ["key": $0.3]], "updated": "2026-12-23T10:00:00.000+0900"]] as [String: Any]
         }]
+        case "search" where url.path().contains("/user/"): [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람"], ["accountId": "3", "displayName": "최바다"]]
+        case "label": ["values": ["web", "app"]]
         case "tenant_info": ["cloudId": "demo"]
         case "graphql": inbox
         case "comment" where request.httpMethod == "POST": ["id": "2"]
         case "comment": ["total": 60, "comments": [
-            comment("2", "이하늘", "네, 오늘 안에 반영하겠습니다. <a href=\"https://demo.atlassian.net/browse/DEMO-7\">DEMO-7</a>도 함께 볼게요."),
+            comment("3", "박가람", "고맙습니다. 반영되면 다시 볼게요.", parent: 1),
+            comment("4", "최바다", "배포는 다음 주입니다."),
+            comment("2", "이하늘", "네, 오늘 안에 반영하겠습니다. <a href=\"https://demo.atlassian.net/browse/DEMO-7\">DEMO-7</a>도 함께 볼게요.", parent: 1),
             comment("1", "박가람", "<p>표 정렬이 깨져 보여요.</p><ul><li>Safari에서만 재현</li><li>폭 1024 이하</li></ul>")]]
         default: ["key": url.lastPathComponent, "fields": [
             "summary": "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "status": ["name": "작업 중", "statusCategory": ["key": "indeterminate"]],
-            "issuetype": ["name": "작업"], "priority": ["name": "Medium"], "assignee": ["displayName": "이하늘"],
-            "reporter": ["displayName": "박가람"], "updated": "2026-12-24T10:00:00.000+0900",
-            "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))]]
+            "issuetype": ["name": "작업"], "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
+            "reporter": ["accountId": "2", "displayName": "박가람"], "duedate": "2026-12-31", "labels": ["web"],
+            "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
+            "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))],
+            "editmeta": ["fields": ["assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]], "labels": ["operations": ["add", "remove"]],
+                "priority": ["operations": ["set"], "allowedValues": [["id": "2", "name": "High"], ["id": "3", "name": "Medium"]]],
+                "components": ["operations": ["add", "remove"], "allowedValues": [["id": "1", "name": "FE"], ["id": "2", "name": "BE"]]]]],
+            "transitions": [["id": "1", "name": "검수 요청", "to": ["name": "검수 중"]], ["id": "2", "name": "완료", "to": ["name": "완료"]]]]
         }
         return (try JSONSerialization.data(withJSONObject: answer),
                 HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -44,8 +54,8 @@ struct DemoTransport: Transport {
 
     func image(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) { throw URLError(.resourceUnavailable) }
 
-    private func comment(_ id: String, _ author: String, _ html: String) -> [String: Any] {
-        ["id": id, "author": ["displayName": author], "created": "2026-12-24T09:0\(id):00.000+0900", "renderedBody": html]
+    private func comment(_ id: String, _ author: String, _ html: String, parent: Int? = nil) -> [String: Any] {
+        ["id": id, "parentId": parent as Any? ?? NSNull(), "author": ["displayName": author], "created": "2026-12-24T09:0\(id):00.000+0900", "renderedBody": html]
     }
 
     private var inbox: [String: Any] {

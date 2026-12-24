@@ -41,6 +41,7 @@ public struct Issue: Equatable, Sendable {
     public let reporter: String?
     public let updated: Date?
     public let description: RichText
+    public var details = Details()
 }
 
 public struct Comment: Equatable, Sendable, Identifiable {
@@ -49,6 +50,8 @@ public struct Comment: Equatable, Sendable, Identifiable {
     public let created: Date?
     public let edited: Bool
     public let body: RichText
+    /// The comment this one replies to.
+    public var parentID: String?
 }
 
 /// An issue found by typing.
@@ -80,6 +83,8 @@ public enum JiraError: Error, Equatable, LocalizedError {
     case badResponse
     /// A write whose answer never came: it may or may not have been saved.
     case unconfirmed
+    /// Someone else changed the same thing after it was shown here.
+    case changedMeanwhile
 
     public var errorDescription: String? {
         switch self {
@@ -91,7 +96,8 @@ public enum JiraError: Error, Equatable, LocalizedError {
         case .api(let message): "Jira가 요청을 거절했습니다. \(message)"
         case .network(let message): "연결할 수 없습니다. \(message)"
         case .badResponse: "Jira 응답을 읽을 수 없습니다."
-        case .unconfirmed: "댓글이 저장됐는지 확인하지 못했습니다. 새로고침해서 확인한 뒤 다시 보내세요."
+        case .changedMeanwhile: "그사이 다른 사람이 이 항목을 바꿨습니다. 지금 값을 확인하고 다시 고르세요."
+        case .unconfirmed: "저장됐는지 확인하지 못했습니다. 새로고침해서 확인한 뒤 다시 시도하세요."
         }
     }
 }

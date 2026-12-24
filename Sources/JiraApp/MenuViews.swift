@@ -21,42 +21,103 @@ struct MenuPanel: View {
     @Environment(\.dismiss) private var dismiss
     private var model: AppModel { session.model }
 
+    @State private var tab = AppModel.Tab.notices
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            let unread = model.notices.filter { !$0.isRead }
             if model.phase == .needsLogin {
                 Text("로그인이 필요합니다").padding(16)
-            } else if unread.isEmpty {
-                Text(model.listError ?? (model.usesFallback ? "알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다" : model.hasMoreUnread ? "안 읽은 알림을 더 불러오는 중…" : "안 읽은 알림이 없습니다")).foregroundStyle(.secondary).padding(16)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(unread) { notice in
-                            Button { model.select(notice.id); show() } label: {
-                                NoticeRow(notice: notice).padding(.horizontal, 12).padding(.vertical, 4).contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            Divider()
-                        }
-                    }
+                TabPicker(tab: $tab, unread: model.unreadText).padding(12)
+                Divider()
+                switch tab {
+                case .notices: notices
+                case .work: work
                 }
-                .frame(height: min(CGFloat(unread.count) * 88, 440))
             }
             Divider()
             HStack {
-                Button("창 열기", action: show)
-                Button("새로고침", action: session.refreshList)
+                IconButton(name: "창 열기", icon: "macwindow", action: show)
+                IconButton(name: "새로고침", icon: "arrow.clockwise", action: session.refreshList)
                 Spacer()
-                Button("종료") { NSApp.terminate(nil) }
+                IconButton(name: "종료", icon: "power") { NSApp.terminate(nil) }
             }
-            .padding(12)
+            .padding(8)
         }
         .frame(width: 360)
+    }
+
+    @ViewBuilder private var notices: some View {
+        let unread = model.notices.filter { !$0.isRead }
+        if unread.isEmpty {
+            Text(model.listError ?? (model.usesFallback ? "알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다" : model.hasMoreUnread ? "안 읽은 알림을 더 불러오는 중…" : "안 읽은 알림이 없습니다"))
+                .foregroundStyle(.secondary).padding(16)
+        } else {
+            rows(height: CGFloat(unread.count) * 88) {
+                ForEach(unread) { notice in
+                    MenuRow { model.tab = .notices; model.select(notice.id); show() } label: { NoticeRow(notice: notice) }
+                    Divider()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var work: some View {
+        VStack(spacing: 0) {
+            if model.work != nil, let error = model.workError { NoteBar(text: error) }
+            if let work = model.work, !work.isEmpty {
+                rows(height: CGFloat(work.count) * 64 + CGFloat(model.workGroups.count) * 32) {
+                    ForEach(model.workGroups) { group in
+                        WorkHeader(group: group).padding(.horizontal, 12).padding(.top, 8)
+                        ForEach(group.issues) { hit in
+                            MenuRow { model.tab = .work; model.openIssue(IssueLink(key: hit.key)); show() } label: { HitRow(hit: hit, showsStatus: false) }
+                        }
+                    }
+                }
+            } else {
+                WorkNote(model: model).frame(maxWidth: .infinity, minHeight: 64)
+            }
+        }
+        .task { await model.refreshWork() }
+    }
+
+    private func rows(height: CGFloat, @ViewBuilder content: () -> some View) -> some View {
+        ScrollView { LazyVStack(alignment: .leading, spacing: 0, content: content) }.frame(height: min(height, 440))
     }
 
     private func show() {
         dismiss()
         session.showWindow()
+    }
+}
+
+private struct IconButton: View {
+    let name: String
+    let icon: String
+    let action: () -> Void
+    @State private var isOver = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(name, systemImage: icon).labelStyle(.iconOnly).font(.system(size: 15)).frame(width: 32, height: 28)
+                .background(.quaternary.opacity(isOver ? 1 : 0), in: .rect(cornerRadius: 6)).contentShape(.rect)
+        }
+        .buttonStyle(.plain).onHover { isOver = $0 }.help(name)
+    }
+}
+
+/// Opens what it shows in the window.
+private struct MenuRow<Label: View>: View {
+    let open: () -> Void
+    @ViewBuilder let label: Label
+    @State private var isOver = false
+
+    var body: some View {
+        Button(action: open) {
+            label.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 4)
+                .background(.quaternary.opacity(isOver ? 1 : 0)).contentShape(.rect)
+        }
+        .buttonStyle(.plain).onHover { isOver = $0 }
     }
 }
 

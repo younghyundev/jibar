@@ -64,7 +64,12 @@ final class Session {
         NSApp.activate()
     }
 
-    func refreshList() { Task { await model.refresh() } }
+    func refreshList() {
+        Task {
+            await model.refresh()
+            if model.work != nil || model.tab == .work { await model.refreshWork() }
+        }
+    }
 
     func reload() {
         refreshList()

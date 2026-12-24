@@ -251,7 +251,7 @@ struct DetailView: View {
             }
             columns
         }
-        .navigationTitle(model.open.map { $0.issue?.summary ?? $0.link.key } ?? "Jira")
+        .navigationTitle(model.open.map { $0.issue?.summary ?? $0.link.key } ?? "Jibar")
         .navigationSubtitle(model.open?.issue.map { "\($0.key) · \($0.status)" } ?? "")
         .onChange(of: model.open?.link) { showsInstead = false; doomed = nil }
         .confirmationDialog("이 댓글을 지울까요?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }), presenting: doomed) { id in

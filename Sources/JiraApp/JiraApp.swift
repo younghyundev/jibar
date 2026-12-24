@@ -7,7 +7,7 @@ struct JiraApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Window("Jira", id: "main") {
+        Window("Jibar", id: "main") {
             MainView(session: delegate.session)
         }
         .defaultSize(width: 1080, height: 720)

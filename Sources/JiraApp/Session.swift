@@ -16,6 +16,7 @@ final class Session {
     private(set) var linkCopies = 0
     private(set) var alerts = Alerts.unknown
     private(set) var hotKeyFailed = false
+    private(set) var shortcut = HotKey.saved
     private static let siteKey = "site"
     private static let emailKey = "email"
     private static let bannerLimit = 3
@@ -33,7 +34,7 @@ final class Session {
         Task {
             await askForAlerts()
         }
-        hotKeyFailed = !HotKey.shared.use(.saved)
+        resumeHotKey()
         Task {
             let site = Site(savedSite), credentials = await Self.loadCredentials()
             // A login made meanwhile in Settings wins.
@@ -100,7 +101,24 @@ final class Session {
         model.reloadIssue()
     }
 
-    func useHotKey(_ choice: HotKey.Choice) { hotKeyFailed = !HotKey.shared.use(choice) }
+    /// Returns what went wrong, or nil. The one before stays when the new one is refused.
+    func change(to new: Shortcut?) -> String? {
+        if let new, new.isTakenBySystem { return "\(new.text)는 macOS가 쓰는 단축키입니다. 다른 것을 고르세요." }
+        guard HotKey.shared.use(new) else {
+            resumeHotKey()
+            return "\(new?.text ?? "") 단축키를 쓸 수 없습니다. 다른 것을 누르세요."
+        }
+        hotKeyFailed = false; shortcut = new; HotKey.saved = new
+        return nil
+    }
+
+    func pauseHotKey() { HotKey.shared.use(nil) }
+
+    /// macOS may have been given the same one since it was chosen; then it is left alone.
+    func resumeHotKey() {
+        let isTaken = shortcut?.isTakenBySystem == true
+        hotKeyFailed = !HotKey.shared.use(isTaken ? nil : shortcut) || isTaken
+    }
 
     // MARK: Banners
 
@@ -129,7 +147,7 @@ final class Session {
     /// Returns what went wrong, or nil.
     func sendTestAlert() async -> String? {
         let content = UNMutableNotificationContent()
-        content.title = "Jira 시험 알림"
+        content.title = "Jibar 시험 알림"
         content.body = "새 알림이 오면 이렇게 보입니다."
         content.sound = Alerts.sound
         do { try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: content, trigger: nil)) } catch { return error.localizedDescription }

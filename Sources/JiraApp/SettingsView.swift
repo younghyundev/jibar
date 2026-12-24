@@ -19,7 +19,6 @@ struct SettingsView: View {
     @AppStorage(Zoom.key) private var zoom = 1.0
     @State private var showsLogin = false
     @State private var testResult: String?
-    @AppStorage(HotKey.Choice.key) private var hotKey = HotKey.Choice.controlCommand
     @State private var loginItem = LoginItem.status
     @State private var startError: String?
 
@@ -34,18 +33,14 @@ struct SettingsView: View {
                 }
                 if let testResult { Text(testResult).font(.callout).foregroundStyle(.secondary) }
             }
-            Section("시작과 단축키") {
+            Section("시작") {
                 Toggle("로그인할 때 자동 실행", isOn: Binding(get: { loginItem == .enabled || loginItem == .requiresApproval }, set: { startError = LoginItem.set($0); loginItem = LoginItem.status }))
                 if loginItem == .requiresApproval {
                     LabeledContent("시스템 설정에서 허용해야 합니다") { Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() } }
                 }
                 if let startError { Text(startError).font(.callout).foregroundStyle(.red) }
-                Picker("어디서든 이슈 찾기", selection: $hotKey) {
-                    ForEach(HotKey.Choice.allCases, id: \.self) { Text($0.name).tag($0) }
-                }
-                .onChange(of: hotKey) { session.useHotKey(hotKey) }
-                if session.hotKeyFailed { Text("이 단축키를 쓸 수 없습니다. 다른 것을 고르세요.").font(.callout).foregroundStyle(.red) }
             }
+            Section("서치바") { ShortcutRow(session: session) }
             Section("화면") {
                 Picker("글자 크기", selection: $zoom) {
                     ForEach(Zoom.steps, id: \.self) { Text($0, format: .percent.precision(.fractionLength(0))).tag($0) }

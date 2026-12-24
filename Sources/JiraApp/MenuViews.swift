@@ -11,7 +11,7 @@ struct MenuLabel: View {
             Image(systemName: "bell")
             if let count { Text(count) }
         }
-        .accessibilityLabel(count.map { "Jira 안 읽은 알림 \($0)개" } ?? "Jira")
+        .accessibilityLabel(count.map { "Jibar, 안 읽은 알림 \($0)개" } ?? "Jibar")
         .task { session.openWindow = { openWindow(id: "main") } }
     }
 }

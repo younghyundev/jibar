@@ -126,4 +126,82 @@ import Testing
         await model.search()
         #expect(model.hits == [] && model.searchError == nil)
     }
+
+    @Test func thePanelSearchesOnItsOwn() async {
+        let quick = QuickSearch(model)
+        quick.text = "가"
+        #expect(quick.isWaiting && !quick.needsLogin)
+        quick.move(by: 1)
+        await quick.search()
+        #expect(!quick.isWaiting && quick.hits.count == 2 && quick.place == 0 && model.query.isEmpty && model.hits == nil)
+        quick.move(by: 5)
+        #expect(quick.place == 1)
+        let marked = quick.hits[1].key
+        #expect(await quick.chosen()?.key == marked)
+        quick.move(by: -5); quick.choose(7)
+        #expect(quick.place == 0)
+        quick.clear()
+        #expect(quick.isEmpty && quick.hits.isEmpty && !quick.isWaiting)
+        #expect(await quick.chosen() == nil)
+    }
+
+    @Test func returnDoesNotWaitForWhatIsTypedInFull() async {
+        let quick = QuickSearch(model)
+        quick.text = "xy-3"
+        #expect(await quick.chosen()?.key == "XY-3" && quick.hits.isEmpty)
+        quick.text = "가"
+        #expect(await quick.chosen()?.key == quick.hits.first?.key && !quick.hits.isEmpty)
+    }
+
+    @Test func returnWhileSearchingAsksOnce() async {
+        let quick = QuickSearch(model)
+        quick.text = "가"
+        async let typed: Void = quick.search()
+        async let link = quick.chosen()
+        _ = await (typed, link)
+        #expect(typedSearches == 1)
+    }
+
+    @Test func aLateAnswerToTheSameWordsChangesNothing() async {
+        let quick = QuickSearch(model), gate = DispatchSemaphore(value: 0), asked = Asked()
+        transport.on("/rest/api/3/search/jql") { _ in
+            // Only the first request waits.
+            if asked.next() == 1 { gate.wait(); return (200, #"{"issues":[{"key":"OLD-1","fields":{"summary":"s"}}]}"#) }
+            return (200, #"{"issues":[{"key":"NEW-1","fields":{"summary":"s"}},{"key":"NEW-2","fields":{"summary":"s"}}]}"#)
+        }
+        quick.text = "가"
+        let returned = Task { await quick.chosen() }
+        while asked.count == 0 { try? await Task.sleep(for: .milliseconds(2)) }
+        // Closed and opened again, with the same words.
+        quick.clear(); quick.text = "가"
+        await quick.search()
+        quick.move(by: 1)
+        gate.signal()
+        #expect(await returned.value == nil)
+        #expect(quick.hits.map(\.key) == ["NEW-1", "NEW-2"] && quick.place == 1)
+    }
+
+    @Test func aPastedCommentLinkIsKept() async {
+        let quick = QuickSearch(model)
+        quick.text = "https://example.atlassian.net/browse/AB-1?focusedCommentId=5"
+        await quick.search()
+        quick.choose(quick.hits.firstIndex { $0.key == "AB-1" } ?? 0)
+        #expect(await quick.chosen() == IssueLink(key: "AB-1", commentID: "5"))
+    }
+
+    @Test func thePanelTellsWhatWentWrong() async {
+        transport.on("/rest/api/3/search/jql", 500, "")
+        let quick = QuickSearch(model)
+        quick.text = "가"
+        await quick.search()
+        #expect(quick.error != nil && quick.hits.isEmpty && !quick.isWaiting)
+        #expect(QuickSearch(AppModel()).needsLogin)
+    }
+}
+
+private final class Asked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func next() -> Int { lock.withLock { value += 1; return value } }
 }

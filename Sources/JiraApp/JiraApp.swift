@@ -49,6 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 MainActor.assumeIsolated { session.refreshList() }
             }
         session.start()
+        // With the Mac, only the menu bar item: the window comes when it is wanted.
+        if LoginItem.isLaunching { NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix("main") == true }.forEach { $0.close() } }
     }
 
     /// Back from the system's settings, perhaps.

@@ -409,19 +409,13 @@ public final class AppModel {
     }
 
     private func look(for text: String, session: Int) async {
-        guard let client, !text.allSatisfy(\.isWhitespace) else {
+        guard client != nil, !text.allSatisfy(\.isWhitespace) else {
             hits = nil; searchError = nil; answered = text
             return
         }
         func isCurrent() -> Bool { text == query && session == self.session }
         do {
-            let wanted = typedLink(text)?.key ?? text
-            if projects == nil, IssueQuery.isNumber(wanted) {
-                let keys = try await client.projectKeys()
-                guard session == self.session else { return }
-                projects = keys
-            }
-            let found = try await client.search(wanted, projects: projects ?? [])
+            let found = try await find(text)
             guard isCurrent() else { return }
             hits = found; searchError = nil; answered = text
         } catch is CancellationError {
@@ -431,8 +425,22 @@ public final class AppModel {
         }
     }
 
+    /// Issues by key, number, link or words of the title.
+    func find(_ text: String) async throws -> [Hit] {
+        guard let client else { return [] }
+        let session = session, wanted = typedLink(text)?.key ?? text
+        if projects == nil, IssueQuery.isNumber(wanted) {
+            let keys = try await client.projectKeys()
+            guard session == self.session else { throw CancellationError() }
+            projects = keys
+        }
+        let found = try await client.search(wanted, projects: projects ?? [])
+        guard session == self.session else { throw CancellationError() }
+        return found
+    }
+
     /// The issue that was typed as a key or pasted as a link.
-    private func typedLink(_ text: String) -> IssueLink? {
+    func typedLink(_ text: String) -> IssueLink? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return URL(string: trimmed).flatMap { client?.site.issueLink($0) } ?? IssueQuery.key(trimmed).map { IssueLink(key: $0) }
     }

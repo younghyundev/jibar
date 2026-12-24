@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MainView: View {
     let session: Session
+    @State private var columns = NavigationSplitViewVisibility.automatic
     @AppStorage(Zoom.key) private var zoom = 1.0
     private var model: AppModel { session.model }
 
@@ -19,11 +20,12 @@ struct MainView: View {
         case .needsLogin:
             LoginView(session: session).frame(width: 400).frame(maxWidth: .infinity, maxHeight: .infinity)
         case .ready:
-            NavigationSplitView {
+            NavigationSplitView(columnVisibility: $columns) {
                 Sidebar(session: session).navigationSplitViewColumnWidth(min: 220, ideal: 330, max: 560)
             } detail: {
                 DetailView(session: session)
             }
+            .onChange(of: session.findRequests) { if columns == .detailOnly { columns = .all } }
             .toolbar {
                 Button("새로고침", systemImage: "arrow.clockwise", action: session.reload).help("새로고침 (⌘R)")
             }
@@ -149,13 +151,13 @@ struct StatusLabel: View {
     let name: String
     let category: String?
 
-    private var color: Color {
+    static func color(_ category: String?) -> Color {
         switch category { case "done": .green; case "indeterminate": .blue; default: .gray }
     }
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(color).frame(width: 8, height: 8)
+            Circle().fill(Self.color(category)).frame(width: 8, height: 8)
             Text(name).fontWeight(.medium).foregroundStyle(.primary)
         }
     }

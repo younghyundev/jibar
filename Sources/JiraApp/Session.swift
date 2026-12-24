@@ -15,6 +15,7 @@ final class Session {
     /// Goes up with every link copied.
     private(set) var linkCopies = 0
     private(set) var alerts = Alerts.unknown
+    private(set) var hotKeyFailed = false
     private static let siteKey = "site"
     private static let emailKey = "email"
     private static let bannerLimit = 3
@@ -23,6 +24,7 @@ final class Session {
     var savedSite: String { UserDefaults.standard.string(forKey: Self.siteKey) ?? "" }
 
     func start() {
+        HotKey.shared.action = { [weak self] in self?.quickPanel.toggle() }
         model.onNew = { [weak self] in self?.announce($0) }
         if transport is DemoTransport {
             model.connect(JiraClient(site: DemoTransport.site, credentials: Credentials(email: "demo", token: "demo"), transport: transport))
@@ -31,6 +33,7 @@ final class Session {
         Task {
             await askForAlerts()
         }
+        hotKeyFailed = !HotKey.shared.use(.saved)
         Task {
             let site = Site(savedSite), credentials = await Self.loadCredentials()
             // A login made meanwhile in Settings wins.
@@ -65,6 +68,12 @@ final class Session {
         return nil
     }
 
+    /// From any app.
+    @ObservationIgnored private(set) lazy var quickPanel = QuickPanel(model: model) { [weak self] link in
+        self?.model.openIssue(link)
+        self?.showWindow()
+    } logIn: { [weak self] in self?.showWindow() }
+
     func showWindow() {
         openWindow()
         NSApp.activate()
@@ -90,6 +99,8 @@ final class Session {
         refreshList()
         model.reloadIssue()
     }
+
+    func useHotKey(_ choice: HotKey.Choice) { hotKeyFailed = !HotKey.shared.use(choice) }
 
     // MARK: Banners
 

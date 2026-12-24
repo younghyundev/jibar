@@ -1,4 +1,5 @@
 import JiraCore
+import ServiceManagement
 import SwiftUI
 import UserNotifications
 
@@ -18,6 +19,9 @@ struct SettingsView: View {
     @AppStorage(Zoom.key) private var zoom = 1.0
     @State private var showsLogin = false
     @State private var testResult: String?
+    @AppStorage(HotKey.Choice.key) private var hotKey = HotKey.Choice.controlCommand
+    @State private var loginItem = LoginItem.status
+    @State private var startError: String?
 
     var body: some View {
         Form {
@@ -29,6 +33,18 @@ struct SettingsView: View {
                     Button("보내기") { Task { testResult = await session.sendTestAlert() ?? "보냈습니다. 배너가 안 보이면 집중 모드를 확인하세요." } }.disabled(session.alerts != .on)
                 }
                 if let testResult { Text(testResult).font(.callout).foregroundStyle(.secondary) }
+            }
+            Section("시작과 단축키") {
+                Toggle("로그인할 때 자동 실행", isOn: Binding(get: { loginItem == .enabled || loginItem == .requiresApproval }, set: { startError = LoginItem.set($0); loginItem = LoginItem.status }))
+                if loginItem == .requiresApproval {
+                    LabeledContent("시스템 설정에서 허용해야 합니다") { Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() } }
+                }
+                if let startError { Text(startError).font(.callout).foregroundStyle(.red) }
+                Picker("어디서든 이슈 찾기", selection: $hotKey) {
+                    ForEach(HotKey.Choice.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                .onChange(of: hotKey) { session.useHotKey(hotKey) }
+                if session.hotKeyFailed { Text("이 단축키를 쓸 수 없습니다. 다른 것을 고르세요.").font(.callout).foregroundStyle(.red) }
             }
             Section("화면") {
                 Picker("글자 크기", selection: $zoom) {
@@ -48,6 +64,8 @@ struct SettingsView: View {
         }
         .formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
         .task { await session.checkAlerts() }
+        // It may have been changed in the system's settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in loginItem = LoginItem.status }
     }
 
     private var permission: some View {

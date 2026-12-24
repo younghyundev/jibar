@@ -1,0 +1,63 @@
+import JiraCore
+import SwiftUI
+import UserNotifications
+
+@main
+struct JiraApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
+    var body: some Scene {
+        Window("Jira", id: "main") {
+            MainView(session: delegate.session)
+        }
+        .defaultSize(width: 1080, height: 720)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .toolbar) {
+                Button("새로고침") { delegate.session.reload() }.keyboardShortcut("r")
+            }
+        }
+
+        MenuBarExtra {
+            MenuPanel(session: delegate.session)
+        } label: {
+            MenuLabel(session: delegate.session)
+        }
+        .menuBarExtraStyle(.window)
+
+        Settings {
+            LoginView(session: delegate.session).padding(24).frame(width: 440)
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    let session = Session()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        UNUserNotificationCenter.current().delegate = self
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [session] _ in
+                MainActor.assumeIsolated { session.refreshList() }
+            }
+        session.start()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        let id = info["notice"] as? String, url = (info["url"] as? String).flatMap { URL(string: $0) }
+        await MainActor.run {
+            if let id, let url { session.model.openBanner(id, url: url) }
+            session.showWindow()
+        }
+    }
+}

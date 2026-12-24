@@ -1,0 +1,100 @@
+import Foundation
+
+/// One row of the list: an inbox notification, or a recently changed issue when the inbox can't be read.
+public struct Notice: Identifiable, Equatable, Sendable {
+    public enum Source: Sendable { case inbox, search }
+    /// Starts the ID of a search result, which the inbox knows nothing about.
+    static let searchPrefix = "search:"
+
+    public let id: String
+    public let source: Source
+    public let date: Date?
+    public var isRead: Bool
+    public let message: String
+    public let actor: String?
+    public let title: String
+    public let excerpt: String?
+    public let url: URL?
+    public let issue: IssueLink?
+
+    public init(id: String, source: Source, date: Date?, isRead: Bool, message: String, actor: String?,
+                title: String, excerpt: String?, url: URL?, issue: IssueLink?) {
+        self.id = id; self.source = source; self.date = date; self.isRead = isRead; self.message = message
+        self.actor = actor; self.title = title; self.excerpt = excerpt; self.url = url; self.issue = issue
+    }
+}
+
+public struct Inbox: Equatable, Sendable {
+    public let notices: [Notice]
+    public let hasMoreUnread: Bool
+}
+
+public struct Issue: Equatable, Sendable {
+    public let key: String
+    public let summary: String
+    public let type: String?
+    public let status: String
+    /// Jira's status category: "new", "indeterminate" or "done".
+    public let statusCategory: String?
+    public let priority: String?
+    public let assignee: String?
+    public let reporter: String?
+    public let updated: Date?
+    public let descriptionHTML: String
+}
+
+public struct Comment: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let author: String
+    public let created: Date?
+    public let edited: Bool
+    public let html: String
+}
+
+public struct CommentPage: Equatable, Sendable {
+    /// Oldest first.
+    public let comments: [Comment]
+    public let total: Int
+    public var olderCount: Int { max(0, total - comments.count) }
+}
+
+public enum JiraError: Error, Equatable, LocalizedError {
+    case unauthorized
+    case forbidden
+    case notFound
+    case rateLimited(retryAfter: TimeInterval)
+    case server(Int)
+    case api(String)
+    case network(String)
+    case badResponse
+    /// A write whose answer never came: it may or may not have been saved.
+    case unconfirmed
+
+    public var errorDescription: String? {
+        switch self {
+        case .unauthorized: "로그인할 수 없습니다. API 토큰이 만료됐거나 이메일이 다릅니다."
+        case .forbidden: "이 내용을 볼 권한이 없습니다."
+        case .notFound: "이슈를 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다."
+        case .rateLimited: "요청이 많아 Jira가 잠시 막았습니다. 조금 뒤에 다시 시도합니다."
+        case .server(let status): "Jira 서버 오류입니다. (\(status))"
+        case .api(let message): "Jira가 요청을 거절했습니다. \(message)"
+        case .network(let message): "연결할 수 없습니다. \(message)"
+        case .badResponse: "Jira 응답을 읽을 수 없습니다."
+        case .unconfirmed: "댓글이 저장됐는지 확인하지 못했습니다. 새로고침해서 확인한 뒤 다시 보내세요."
+        }
+    }
+}
+
+enum JiraDate {
+    /// Jira sends both "…+0900" and "…Z".
+    static func parse(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["yyyy-MM-dd'T'HH:mm:ss.SSSXX", "yyyy-MM-dd'T'HH:mm:ssXX"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        return nil
+    }
+}

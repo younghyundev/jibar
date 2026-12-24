@@ -1,0 +1,267 @@
+import Foundation
+
+public struct JiraClient: Sendable {
+    public static let feedSize = 50
+    static let commentLimit = 50
+    static let graphQL = URL(string: "https://home.atlassian.com/gateway/api/graphql")!
+
+    static let imageLimit = 20 * 1024 * 1024
+
+    public let site: Site
+    /// Tells accounts apart: drafts and answers of one never reach another.
+    public let account: String
+    private let authorization: String
+    private let transport: Transport
+
+    public init(site: Site, credentials: Credentials, transport: Transport) {
+        self.site = site
+        self.account = "\(credentials.email)@\(site.host)"
+        self.authorization = credentials.authorization
+        self.transport = transport
+    }
+
+    // MARK: Account
+
+    public func checkLogin() async throws {
+        _ = try await send(request("rest/api/3/myself"))
+    }
+
+    /// Without the site's cloud ID the inbox answers with an empty list and no error.
+    public func cloudID() async throws -> String {
+        struct Tenant: Decodable { let cloudId: String }
+        return try decode(Tenant.self, await send(request("_edge/tenant_info"))).cloudId
+    }
+
+    // MARK: Inbox (Atlassian GraphQL; not a documented Jira REST API, so callers need a fallback)
+
+    /// The latest notifications and every unread one, up to `feedSize` each, newest first.
+    public func inbox(cloudID: String) async throws -> Inbox {
+        let query = """
+        query JiraAppInbox($first: Int, $site: String) {
+          notifications {
+            recent: notificationFeed(flat: true, first: $first, collabContextRoutingAri: $site) { nodes { ...Item } }
+            unread: notificationFeed(flat: true, first: $first, filter: { readStateFilter: unread }, collabContextRoutingAri: $site) {
+              pageInfo { hasNextPage } nodes { ...Item }
+            }
+          }
+        }
+        fragment Item on InfluentsNotificationHeadItem {
+          headNotification {
+            notificationId timestamp readState
+            content { message url bodyItems { document { format data } } entity { title } actor { displayName } }
+          }
+        }
+        """
+        let data: InboxData = try await graphQL("JiraAppInbox", query, ["first": Self.feedSize, "site": Self.ari(cloudID)])
+        guard let recent = data.notifications?.recent, let unread = data.notifications?.unread else { throw JiraError.badResponse }
+        var ids: Set<Notice.ID> = []
+        let notices = (recent.nodes + unread.nodes).map { notice($0.headNotification) }.filter { ids.insert($0.id).inserted }
+        return Inbox(notices: notices.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) },
+                     hasMoreUnread: unread.pageInfo?.hasNextPage ?? false)
+    }
+
+    public func markRead(_ ids: [String], cloudID: String) async throws {
+        let query = """
+        mutation JiraAppMarkRead($ids: [String!]!, $site: String) {
+          notifications { markNotificationsByIdsAsRead(ids: $ids, collabContextRoutingAri: $site) }
+        }
+        """
+        let data: MarkData = try await graphQL("JiraAppMarkRead", query, ["ids": ids, "site": Self.ari(cloudID)])
+        guard data.notifications != nil else { throw JiraError.badResponse }
+    }
+
+    private static func ari(_ cloudID: String) -> String { "ari:cloud:platform::site/\(cloudID)" }
+
+    private func graphQL<T: Decodable>(_ name: String, _ query: String, _ variables: [String: Any]) async throws -> T {
+        var request = URLRequest(url: Self.graphQL)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(
+            withJSONObject: ["operationName": name, "query": query, "variables": variables])
+        let reply = try decode(GraphQLReply<T>.self, await send(request))
+        // Warnings also arrive in `errors`, next to the data.
+        let problems = (reply.errors ?? []).compactMap(\.message).filter { !$0.hasPrefix("Warning") }
+        if let problem = problems.first { throw JiraError.api(String(problem.prefix(200))) }
+        guard let data = reply.data else { throw JiraError.badResponse }
+        return data
+    }
+
+    private func notice(_ item: InboxItem) -> Notice {
+        let url = item.content.url.flatMap { URL(string: $0) }
+        let excerpt = item.content.bodyItems?.lazy.compactMap(\.document)
+            .filter { $0.format == "ADF" }.compactMap { $0.data.flatMap(ADF.plainText(json:)) }.first
+        return Notice(id: item.notificationId, source: .inbox, date: JiraDate.parse(item.timestamp),
+                      isRead: item.readState == "read", message: item.content.message ?? "",
+                      actor: item.content.actor?.displayName, title: item.content.entity?.title ?? "(제목 없음)",
+                      excerpt: excerpt, url: url, issue: url.flatMap(site.issueLink))
+    }
+
+    // MARK: Issues
+
+    /// Stands in for the inbox: my issues that changed lately. Jira doesn't say who changed what here.
+    public func recentIssues() async throws -> [Notice] {
+        let jql = "updated >= -7d AND (assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) ORDER BY updated DESC"
+        let data = try await send(request("rest/api/3/search/jql", query: [
+            "jql": jql, "maxResults": "\(Self.feedSize)", "fields": "summary,status,updated"]))
+        return try decode(SearchReply.self, data).issues.map { issue in
+            let updated = issue.fields.updated ?? ""
+            return Notice(id: "\(Notice.searchPrefix)\(issue.key)@\(updated)", source: .search, date: JiraDate.parse(updated), isRead: true,
+                          message: "최근에 바뀐 이슈 · \(issue.fields.status?.name ?? "")", actor: nil,
+                          title: "\(issue.key) \(issue.fields.summary ?? "")", excerpt: nil,
+                          url: site.issueURL(issue.key), issue: IssueLink(key: issue.key, commentID: nil))
+        }
+    }
+
+    public func issue(_ key: String) async throws -> Issue {
+        let data = try await send(request("rest/api/3/issue/\(key)", query: [
+            "fields": "summary,status,assignee,reporter,priority,issuetype,updated,description", "expand": "renderedFields"]))
+        let reply = try decode(IssueReply.self, data)
+        return Issue(key: reply.key, summary: reply.fields.summary ?? "", type: reply.fields.issuetype?.name,
+                     status: reply.fields.status?.name ?? "", statusCategory: reply.fields.status?.statusCategory?.key,
+                     priority: reply.fields.priority?.name, assignee: reply.fields.assignee?.displayName,
+                     reporter: reply.fields.reporter?.displayName, updated: JiraDate.parse(reply.fields.updated),
+                     descriptionHTML: reply.renderedFields?.description ?? "")
+    }
+
+    /// The newest comments, in reading order.
+    public func comments(_ key: String) async throws -> CommentPage {
+        let data = try await send(request("rest/api/3/issue/\(key)/comment", query: [
+            "orderBy": "-created", "maxResults": "\(Self.commentLimit)", "expand": "renderedBody"]))
+        let reply = try decode(CommentsReply.self, data)
+        return CommentPage(comments: reply.comments.map(\.comment).reversed(), total: reply.total)
+    }
+
+    /// Returns the new comment's ID. Throws `.unconfirmed` when Jira may have saved it without us hearing so.
+    public func addComment(_ text: String, to key: String) async throws -> String {
+        guard let body = ADF.document(from: text) else { throw JiraError.api("댓글이 비어 있습니다.") }
+        var request = request("rest/api/3/issue/\(key)/comment")
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["body": body])
+        struct Created: Decodable { let id: String }
+        let data: Data
+        do {
+            data = try await send(request, isWrite: true)
+        } catch JiraError.server {
+            throw JiraError.unconfirmed
+        }
+        guard let created = try? JSONDecoder().decode(Created.self, from: data) else { throw JiraError.unconfirmed }
+        return created.id
+    }
+
+    // MARK: Images
+
+    /// An image of this site for the issue page. The page names it with `IssuePage.imageScheme`.
+    public func image(_ pageURL: URL) async throws -> (data: Data, type: String) {
+        guard let url = IssuePage.siteImageURL(pageURL, site: site) else { throw JiraError.forbidden }
+        var request = URLRequest(url: url)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        let (data, response) = try await exchange(request, isWrite: false) { try await transport.image($0, limit: Self.imageLimit) }
+        return (data, response.mimeType ?? "")
+    }
+
+    // MARK: Requests
+
+    private func request(_ path: String, query: [String: String] = [:]) -> URLRequest {
+        var components = URLComponents(url: site.url.appending(path: path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty {
+            components.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+            // URLComponents leaves "+" alone, and a server reads it as a space.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
+        return URLRequest(url: components.url!)
+    }
+
+    private func send(_ request: URLRequest, isWrite: Bool = false) async throws -> Data {
+        var request = request
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if request.httpBody != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        return try await exchange(request, isWrite: isWrite, with: transport.send).0
+    }
+
+    private func exchange(_ request: URLRequest, isWrite: Bool,
+                          with send: (URLRequest) async throws -> (Data, HTTPURLResponse)) async throws -> (Data, HTTPURLResponse) {
+        var request = request
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        let data: Data, response: HTTPURLResponse
+        do {
+            (data, response) = try await send(request)
+        } catch let error as URLError {
+            if error.code == .cancelled, !isWrite { throw CancellationError() }
+            let neverSent: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed]
+            throw isWrite && !neverSent.contains(error.code) ? JiraError.unconfirmed : .network(error.localizedDescription)
+        }
+        switch response.statusCode {
+        case 200..<300: return (data, response)
+        case 401: throw JiraError.unauthorized
+        case 403: throw JiraError.forbidden
+        case 404: throw JiraError.notFound
+        case 429:
+            let wait = response.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? 120
+            throw JiraError.rateLimited(retryAfter: min(max(wait, 1), 3600))
+        case 400..<500: throw JiraError.api(Self.message(in: data) ?? "(\(response.statusCode))")
+        default: throw JiraError.server(response.statusCode)
+        }
+    }
+
+    private static func message(in data: Data) -> String? {
+        struct Failure: Decodable { let errorMessages: [String]?; let errors: [String: String]? }
+        guard let failure = try? JSONDecoder().decode(Failure.self, from: data) else { return nil }
+        return failure.errorMessages?.first ?? failure.errors?.values.sorted().first
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        do { return try JSONDecoder().decode(type, from: data) } catch { throw JiraError.badResponse }
+    }
+}
+
+// MARK: Replies
+
+private struct GraphQLReply<T: Decodable>: Decodable {
+    struct Problem: Decodable { let message: String? }
+    let data: T?
+    let errors: [Problem]?
+}
+private struct MarkData: Decodable {
+    struct Notifications: Decodable {}
+    let notifications: Notifications?
+}
+private struct InboxData: Decodable {
+    struct Notifications: Decodable { let recent: Feed?; let unread: Feed? }
+    struct Feed: Decodable { let nodes: [Node]; let pageInfo: PageInfo? }
+    struct PageInfo: Decodable { let hasNextPage: Bool? }
+    struct Node: Decodable { let headNotification: InboxItem }
+    let notifications: Notifications?
+}
+private struct InboxItem: Decodable {
+    struct Content: Decodable {
+        let message: String?; let url: String?; let bodyItems: [Body]?; let entity: Entity?; let actor: Person?
+    }
+    struct Body: Decodable { let document: Document? }
+    struct Document: Decodable { let format: String?; let data: String? }
+    struct Entity: Decodable { let title: String? }
+    let notificationId: String; let timestamp: String?; let readState: String?; let content: Content
+}
+private struct Person: Decodable { let displayName: String? }
+private struct Named: Decodable { let name: String? }
+private struct Status: Decodable {
+    struct Category: Decodable { let key: String? }
+    let name: String?; let statusCategory: Category?
+}
+private struct IssueReply: Decodable {
+    struct Fields: Decodable {
+        let summary: String?; let status: Status?; let assignee: Person?; let reporter: Person?
+        let priority: Named?; let issuetype: Named?; let updated: String?
+    }
+    struct Rendered: Decodable { let description: String? }
+    let key: String; let fields: Fields; let renderedFields: Rendered?
+}
+private struct SearchReply: Decodable { let issues: [IssueReply] }
+private struct CommentsReply: Decodable {
+    struct Item: Decodable {
+        let id: String; let author: Person?; let created: String?; let updated: String?; let renderedBody: String?
+        var comment: Comment {
+            Comment(id: id, author: author?.displayName ?? "알 수 없는 사용자", created: JiraDate.parse(created),
+                    edited: updated != nil && updated != created, html: renderedBody ?? "")
+        }
+    }
+    let comments: [Item]; let total: Int
+}

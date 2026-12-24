@@ -1,0 +1,64 @@
+import Foundation
+
+/// Atlassian Document Format, the JSON tree Jira stores comments in.
+public enum ADF {
+    /// Plain text as a document: a blank line starts a paragraph, a line break stays one, URLs become links.
+    /// Nil when there is nothing but white space.
+    public static func document(from text: String) -> [String: Any]? {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        let paragraphs = lines.split { $0.allSatisfy(\.isWhitespace) }
+        guard !paragraphs.isEmpty else { return nil }
+        let content = paragraphs.map { lines -> [String: Any] in
+            let inline = lines.enumerated().flatMap { index, line in
+                (index == 0 ? [] : [["type": "hardBreak"]]) + inlineNodes(line)
+            }
+            return ["type": "paragraph", "content": inline]
+        }
+        return ["type": "doc", "version": 1, "content": content]
+    }
+
+    private static func inlineNodes(_ line: String) -> [[String: Any]] {
+        var nodes: [[String: Any]] = []
+        var rest = line[...]
+        // Hangul ends a URL: Korean particles are written right after it.
+        while let match = rest.firstMatch(of: /https?:\/\/[^\s<>"'\p{Hangul}]+/) {
+            var url = match.output
+            while let last = url.last, ".,;:!?".contains(last) || (last == ")" && !url.contains("(")) { url.removeLast() }
+            if URLComponents(string: String(url))?.host?.isEmpty == false {
+                append(text: rest[..<url.startIndex], to: &nodes)
+                nodes.append(["type": "text", "text": String(url),
+                              "marks": [["type": "link", "attrs": ["href": String(url)]]]])
+            } else {
+                append(text: rest[..<url.endIndex], to: &nodes)
+            }
+            rest = rest[url.endIndex...]
+        }
+        append(text: rest, to: &nodes)
+        return nodes
+    }
+
+    private static func append(text: Substring, to nodes: inout [[String: Any]]) {
+        if !text.isEmpty { nodes.append(["type": "text", "text": String(text)]) }
+    }
+
+    /// One line of a document's text, for a preview.
+    public static func plainText(json: String) -> String? {
+        guard let root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { return nil }
+        let text = plainText(root).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.isEmpty ? nil : text
+    }
+
+    private static func plainText(_ value: Any) -> String {
+        guard let node = value as? [String: Any] else { return "" }
+        let attributes = node["attrs"] as? [String: Any]
+        switch node["type"] as? String {
+        case "text": return node["text"] as? String ?? ""
+        case "hardBreak": return " "
+        case "mention", "emoji", "status": return attributes?["text"] as? String ?? ""
+        case "inlineCard": return attributes?["url"] as? String ?? ""
+        case let type:
+            let inner = (node["content"] as? [Any] ?? []).map(plainText).joined()
+            return ["paragraph", "heading", "listItem", "codeBlock", "tableCell"].contains(type) ? inner + " " : inner
+        }
+    }
+}

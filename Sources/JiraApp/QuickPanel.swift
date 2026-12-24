@@ -11,8 +11,8 @@ final class QuickPanel: NSPanel {
     private let logIn: () -> Void
     private var top: NSPoint = .zero
 
-    init(model: AppModel, open: @escaping (IssueLink) -> Void, logIn: @escaping () -> Void) {
-        search = QuickSearch(model); self.open = open; self.logIn = logIn
+    init(model: AppModel, folder: @escaping () -> URL?, open: @escaping (IssueLink) -> Void, logIn: @escaping () -> Void) {
+        search = QuickSearch(model, folder: folder); self.open = open; self.logIn = logIn
         super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 60), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         level = .modalPanel
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
@@ -37,6 +37,7 @@ final class QuickPanel: NSPanel {
         top = NSPoint(x: area.midX - Self.width / 2, y: area.maxY - area.height * 0.22)
         resize(to: frame.height)
         makeKeyAndOrderFront(nil)
+        Task { await search.lookAtBranches() }
     }
 
     /// Grows downwards.
@@ -147,9 +148,10 @@ private struct QuickSearchView: View {
             } else if !search.shown.isEmpty {
                 Divider()
                 VStack(alignment: .leading, spacing: 0) {
-                    if search.isEmpty { Text("최근 본 티켓").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 4).accessibilityAddTraits(.isHeader) }
                     ForEach(Array(search.shown.enumerated()), id: \.element.id) { index, hit in
-                        Button { search.choose(index); choose() } label: { QuickRow(hit: hit, isChosen: index == search.place) }.buttonStyle(.plain)
+                        let branch = search.isEmpty && index < search.branches.count ? search.branches[index].branch : nil
+                        if search.isEmpty, index == 0 || index == search.branches.count { header(branch == nil ? "최근 본 티켓" : "작업 중인 브랜치") }
+                        Button { search.choose(index); choose() } label: { QuickRow(hit: hit, branch: branch, isChosen: index == search.place) }.buttonStyle(.plain)
                     }
                 }
                 .padding(8).disabled(search.isWaiting).opacity(search.isWaiting ? 0.5 : 1)
@@ -164,6 +166,10 @@ private struct QuickSearchView: View {
         }
     }
 
+    private func header(_ text: String) -> some View {
+        Text(text).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 4).accessibilityAddTraits(.isHeader)
+    }
+
     private var note: String? {
         if search.isEmpty, !search.needsLogin { return nil }
         if search.needsLogin { return "로그인이 필요합니다. Return을 누르면 앱이 열립니다." }
@@ -174,18 +180,24 @@ private struct QuickSearchView: View {
 
 private struct QuickRow: View {
     let hit: Hit
+    let branch: RepoBranch?
     let isChosen: Bool
+
+    private var detail: String {
+        if let branch { return "\(hit.key) · \(branch.folder)" }
+        return hit.status.isEmpty ? hit.key : "\(hit.key) · \(hit.status)"
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             Group {
                 // The status of a recent one isn't known.
-                if hit.status.isEmpty { Image(systemName: "clock").font(.system(size: 12)).opacity(0.7) } else { Circle().fill(StatusLabel.color(hit.statusCategory)).frame(width: 10, height: 10) }
+                if hit.status.isEmpty { Image(systemName: branch == nil ? "clock" : "arrow.triangle.branch").font(.system(size: 12)).opacity(0.7) } else { Circle().fill(StatusLabel.color(hit.statusCategory)).frame(width: 10, height: 10) }
             }
             .frame(width: 14).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(hit.summary).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                Text(hit.status.isEmpty ? hit.key : "\(hit.key) · \(hit.status)").font(.system(size: 12)).monospacedDigit().opacity(0.7).lineLimit(1)
+                Text(detail).font(.system(size: 12)).monospacedDigit().opacity(0.7).lineLimit(1)
             }
             Spacer(minLength: 0)
             if isChosen { Image(systemName: "return").opacity(0.7).accessibilityHidden(true) }

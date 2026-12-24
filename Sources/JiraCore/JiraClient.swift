@@ -28,6 +28,8 @@ public struct JiraClient: Sendable {
         _ = try await send(request("rest/api/3/myself"))
     }
 
+    static let projectLimit = 100
+
     public func accountID() async throws -> String {
         struct Myself: Decodable { let accountId: String }
         return try decode(Myself.self, await send(request("rest/api/3/myself"))).accountId
@@ -144,7 +146,7 @@ public struct JiraClient: Sendable {
 
     public func projectKeys() async throws -> [String] {
         struct Reply: Decodable { struct Project: Decodable { let key: String }; let values: [Project] }
-        let data = try await send(request("rest/api/3/project/search", query: ["maxResults": "100", "orderBy": "-lastIssueUpdatedTime"]))
+        let data = try await send(request("rest/api/3/project/search", query: ["maxResults": "\(Self.projectLimit)", "orderBy": "-lastIssueUpdatedTime"]))
         return try decode(Reply.self, data).values.map(\.key)
     }
 

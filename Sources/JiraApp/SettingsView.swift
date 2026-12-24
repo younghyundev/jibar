@@ -19,35 +19,29 @@ enum Alerts {
 
 struct SettingsView: View {
     let session: Session
-    @AppStorage(Alerts.wantedKey) private var wantsBanners = true
-    @AppStorage(Alerts.soundKey) private var wantsSound = true
+
+    var body: some View {
+        TabView {
+            Tab("일반", systemImage: "gearshape") { GeneralSettings(session: session) }
+            Tab("알림", systemImage: "bell") { AlertSettings(session: session) }
+            Tab("서치바", systemImage: "magnifyingglass") { SearchBarSettings(session: session) }
+        }
+    }
+}
+
+private extension View {
+    func settingsPane() -> some View { formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true) }
+}
+
+struct GeneralSettings: View {
+    let session: Session
     @AppStorage(Zoom.key) private var zoom = 1.0
     @State private var showsLogin = false
-    @State private var showsKinds = false
-    @State private var testResult: String?
     @State private var loginItem = LoginItem.status
     @State private var startError: String?
 
     var body: some View {
         Form {
-            Section("알림") {
-                Toggle("새 알림을 배너로 받기", isOn: $wantsBanners)
-                DisclosureGroup(isExpanded: $showsKinds) {
-                    ForEach(NoticeKind.allCases, id: \.self) { MuteToggle(name: $0.name, key: Alerts.mutedKey($0)) }
-                    MuteToggle(name: "지켜보기만 하는 이슈의 알림", key: Alerts.mutesWatchingKey)
-                    Text("끈 알림도 목록에는 나옵니다. 나를 멘션한 알림은 지켜보기만 하는 이슈여도 옵니다.").font(.callout).foregroundStyle(.secondary)
-                } label: {
-                    // On its own only the small arrow opens it.
-                    Text("배너로 받을 알림").frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect).onTapGesture { showsKinds.toggle() }
-                }
-                .disabled(!wantsBanners)
-                Toggle("소리 내기", isOn: $wantsSound).disabled(!wantsBanners)
-                permission
-                LabeledContent("시험 알림") {
-                    Button("보내기") { Task { testResult = await session.sendTestAlert() ?? "보냈습니다. 배너가 안 보이면 집중 모드를 확인하세요." } }.disabled(session.alerts != .on)
-                }
-                if let testResult { Text(testResult).font(.callout).foregroundStyle(.secondary) }
-            }
             Section("시작") {
                 Toggle("로그인할 때 자동 실행", isOn: Binding(get: { loginItem == .enabled || loginItem == .requiresApproval }, set: { startError = LoginItem.set($0); loginItem = LoginItem.status }))
                 if loginItem == .requiresApproval {
@@ -55,7 +49,6 @@ struct SettingsView: View {
                 }
                 if let startError { Text(startError).font(.callout).foregroundStyle(.red) }
             }
-            Section("서치바") { ShortcutRow(session: session) }
             Section("화면") {
                 Picker("글자 크기", selection: $zoom) {
                     ForEach(Zoom.steps, id: \.self) { Text($0, format: .percent.precision(.fractionLength(0))).tag($0) }
@@ -72,10 +65,51 @@ struct SettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true)
-        .task { await session.checkAlerts() }
+        .settingsPane()
         // It may have been changed in the system's settings.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in loginItem = LoginItem.status }
+    }
+}
+
+struct SearchBarSettings: View {
+    let session: Session
+
+    var body: some View {
+        Form {
+            Section("단축키") { ShortcutRow(session: session) }
+            Section("작업 중인 브랜치") { FolderRow(session: session) }
+        }
+        .settingsPane()
+    }
+}
+
+struct AlertSettings: View {
+    let session: Session
+    @AppStorage(Alerts.wantedKey) private var wantsBanners = true
+    @AppStorage(Alerts.soundKey) private var wantsSound = true
+    @State private var testResult: String?
+
+    var body: some View {
+        Form {
+            Section("배너") {
+                Toggle("새 알림을 배너로 받기", isOn: $wantsBanners)
+                Toggle("소리 내기", isOn: $wantsSound).disabled(!wantsBanners)
+                permission
+                LabeledContent("시험 알림") {
+                    Button("보내기") { Task { testResult = await session.sendTestAlert() ?? "보냈습니다. 배너가 안 보이면 집중 모드를 확인하세요." } }.disabled(session.alerts != .on)
+                }
+                if let testResult { Text(testResult).font(.callout).foregroundStyle(.secondary) }
+            }
+            Section {
+                ForEach(NoticeKind.allCases, id: \.self) { MuteToggle(name: $0.name, key: Alerts.mutedKey($0)) }
+                MuteToggle(name: "지켜보기만 하는 이슈의 알림", key: Alerts.mutesWatchingKey)
+            } header: { Text("배너로 받을 알림") } footer: {
+                Text("끈 알림도 목록에는 나옵니다. 나를 멘션한 알림은 지켜보기만 하는 이슈여도 옵니다.").font(.callout).foregroundStyle(.secondary)
+            }
+            .disabled(!wantsBanners)
+        }
+        .settingsPane()
+        .task { await session.checkAlerts() }
     }
 
     private var permission: some View {

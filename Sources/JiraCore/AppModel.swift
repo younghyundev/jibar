@@ -469,14 +469,37 @@ public final class AppModel {
     func find(_ text: String) async throws -> [Hit] {
         guard let client else { return [] }
         let session = session, wanted = typedLink(text)?.key ?? text
-        if projects == nil, IssueQuery.isNumber(wanted) {
-            let keys = try await client.projectKeys()
-            guard session == self.session else { throw CancellationError() }
-            projects = keys
-        }
+        if IssueQuery.isNumber(wanted) { _ = try await projectKeys(client) }
         let found = try await client.search(wanted, projects: projects ?? [])
         guard session == self.session else { throw CancellationError() }
         return found
+    }
+
+    private func projectKeys(_ client: JiraClient) async throws -> [String] {
+        if let projects { return projects }
+        let session = session, keys = try await client.projectKeys()
+        guard session == self.session else { throw CancellationError() }
+        projects = keys
+        return keys
+    }
+
+    /// More than are shown, as some may not exist.
+    static let branchLimit = 10
+    static let branchAge: TimeInterval = 30 * 24 * 3600
+
+    /// The issues of the branches used last in a folder's repositories, without their titles.
+    func branchIssues(in folder: URL) async throws -> [BranchIssue] {
+        guard let client else { return [] }
+        let session = session, branches = await Task.detached { RepoBranch.scan(folder) }.value
+        guard session == self.session else { throw CancellationError() }
+        let recent = branches.filter { $0.used > Date.now.addingTimeInterval(-Self.branchAge) }
+        guard !recent.isEmpty else { return [] }
+        let projects = try await projectKeys(client)
+        var keys: Set<String> = []
+        let issues = recent.compactMap { branch in branch.key(projects: projects, areAll: projects.count < JiraClient.projectLimit).map { key in
+            BranchIssue(key: key, branch: branch, isLikely: projects.contains { key.hasPrefix($0.uppercased() + "-") })
+        } }
+        return Array(issues.filter { keys.insert($0.key).inserted }.prefix(Self.branchLimit))
     }
 
     /// The issue that was typed as a key or pasted as a link.

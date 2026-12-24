@@ -17,6 +17,11 @@ final class Session {
     private(set) var alerts = Alerts.unknown
     private(set) var hotKeyFailed = false
     private(set) var shortcut = HotKey.saved
+    /// Where the search bar looks for branches.
+    var repoFolder: URL? = UserDefaults.standard.string(forKey: repoFolderKey).map { URL(filePath: $0) } {
+        didSet { UserDefaults.standard.set(repoFolder?.path, forKey: Self.repoFolderKey) }
+    }
+    private static let repoFolderKey = "repoFolder"
     private static let siteKey = "site"
     private static let emailKey = "email"
     private static let bannerLimit = 3
@@ -70,7 +75,7 @@ final class Session {
     }
 
     /// From any app.
-    @ObservationIgnored private(set) lazy var quickPanel = QuickPanel(model: model) { [weak self] link in
+    @ObservationIgnored private(set) lazy var quickPanel = QuickPanel(model: model, folder: { [weak self] in self?.repoFolder }) { [weak self] link in
         self?.model.openIssue(link)
         self?.showWindow()
     } logIn: { [weak self] in self?.showWindow() }

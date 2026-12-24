@@ -190,9 +190,13 @@ struct NoticeRow: View {
     /// A longer name could push the title out of its two lines, the sooner the larger the text.
     private var nameLimit: Int { Int(12 / max(1, zoom)) }
 
+    /// What was written stands out; where nothing was, the title does.
+    private var hasExcerpt: Bool { notice.excerpt != nil }
+    private var weight: Font.Weight { notice.isRead ? .regular : .semibold }
+
     /// One text, so a long title goes on below the name.
     private var headline: Text {
-        let title = Text(notice.title).foregroundStyle(.primary)
+        let title = Text(notice.title).foregroundStyle(hasExcerpt ? .secondary : .primary)
         guard let actor = notice.actor else { return title }
         let name = actor.count > nameLimit ? actor.prefix(nameLimit) + "…" : actor[...]
         return Text(name).foregroundStyle(.secondary) + Text("  ") + title
@@ -204,10 +208,10 @@ struct NoticeRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if let actor = notice.actor { Avatar(name: actor, url: notice.avatar) }
-                    headline.scaledFont(13, notice.isRead ? .regular : .semibold).lineLimit(2)
+                    headline.scaledFont(hasExcerpt ? 12 : 13, hasExcerpt ? .regular : weight).lineLimit(2)
                         .accessibilityLabel([notice.actor, notice.title].compactMap { $0 }.joined(separator: ", "))
                 }
-                if let excerpt = notice.excerpt { Text(excerpt).scaledFont(12).foregroundStyle(.secondary).lineLimit(2) }
+                if let excerpt = notice.excerpt { Text(excerpt).scaledFont(13, weight).foregroundStyle(.primary).lineLimit(2) }
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(notice.message).scaledFont(11).lineLimit(1)
                     Spacer(minLength: 4)

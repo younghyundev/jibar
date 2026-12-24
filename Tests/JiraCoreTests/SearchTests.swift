@@ -164,7 +164,9 @@ import Testing
 
     @Test func aLateAnswerToTheSameWordsChangesNothing() async {
         let quick = QuickSearch(model), gate = DispatchSemaphore(value: 0), asked = Asked()
-        transport.on("/rest/api/3/search/jql") { _ in
+        transport.on("/rest/api/3/search/jql") {
+            // Not the list's own request, which may come first.
+            guard !$0.url!.query()!.contains("jql=updated") else { return (200, #"{"issues":[]}"#) }
             // Only the first request waits.
             if asked.next() == 1 { gate.wait(); return (200, #"{"issues":[{"key":"OLD-1","fields":{"summary":"s"}}]}"#) }
             return (200, #"{"issues":[{"key":"NEW-1","fields":{"summary":"s"}},{"key":"NEW-2","fields":{"summary":"s"}}]}"#)

@@ -262,11 +262,17 @@ struct DetailView: View {
             Text((replies > 0 ? "답글 \(replies)개가 달려 있습니다. " : "") + "Jira에서도 지워지며 되돌릴 수 없습니다.")
         }
             .toolbar {
-                if let open = model.open, let url = session.openURL {
-                    CopyLinkButton(session: session).id(url)
-                    Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.help("브라우저에서 열기")
-                    Button("세부정보", systemImage: "sidebar.right") { if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() } }
-                        .help((isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기" : "세부정보 보기").disabled(open.issue == nil)
+                ToolbarItemGroup(placement: .navigation) {
+                    Button("뒤로", systemImage: "chevron.left", action: model.goBack).help("뒤로 (⌘[)").disabled(!model.canGoBack)
+                    Button("앞으로", systemImage: "chevron.right", action: model.goForward).help("앞으로 (⌘])").disabled(!model.canGoForward)
+                }
+                ToolbarItemGroup {
+                    if let open = model.open, let url = session.openURL {
+                        CopyLinkButton(session: session).id(url)
+                        Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.help("브라우저에서 열기")
+                        Button("세부정보", systemImage: "sidebar.right") { if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() } }
+                            .help((isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기" : "세부정보 보기").disabled(open.issue == nil)
+                    }
                 }
             }
     }

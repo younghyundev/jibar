@@ -23,6 +23,10 @@ struct JiraApp: App {
                     .keyboardShortcut("c", modifiers: [.command, .shift])
             }
             ZoomCommands()
+            CommandMenu("이동") {
+                Button("뒤로") { delegate.session.model.goBack() }.keyboardShortcut("[")
+                Button("앞으로") { delegate.session.model.goForward() }.keyboardShortcut("]")
+            }
         }
 
         MenuBarExtra {

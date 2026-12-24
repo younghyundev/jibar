@@ -6,7 +6,7 @@ import Observation
 /// Joins the model to this Mac: Keychain, notifications and the window.
 @MainActor @Observable
 final class Session {
-    let model = AppModel()
+    let model = AppModel(defaults: CommandLine.arguments.contains("--demo") ? nil : .standard)
     /// Set by the menu bar label, the one view that always exists.
     @ObservationIgnored var openWindow: () -> Void = {}
     @ObservationIgnored private let transport: Transport = CommandLine.arguments.contains("--demo") ? DemoTransport() : NetworkTransport()
@@ -156,6 +156,7 @@ final class Session {
 
     private func announce(_ notices: [Notice]) {
         guard !(transport is DemoTransport), Alerts.isWanted else { return }
+        let filter = Alerts.filter, notices = notices.filter { filter.wants($0, me: model.me) }
         for notice in notices.prefix(Self.bannerLimit) {
             let content = UNMutableNotificationContent()
             content.title = [notice.actor, notice.message].compactMap { $0 }.joined(separator: " ")

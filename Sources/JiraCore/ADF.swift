@@ -62,6 +62,18 @@ public enum ADF {
         return text.isEmpty ? nil : text
     }
 
+    /// The accounts a document mentions.
+    static func mentioned(json: String) -> Set<String> {
+        guard let root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { return [] }
+        return mentioned(root)
+    }
+
+    private static func mentioned(_ value: Any, depth: Int = 0) -> Set<String> {
+        guard depth < 24, let node = value as? [String: Any] else { return [] }
+        if node["type"] as? String == "mention", let id = (node["attrs"] as? [String: Any])?["id"] as? String { return [id] }
+        return (node["content"] as? [Any] ?? []).reduce(into: []) { $0.formUnion(mentioned($1, depth: depth + 1)) }
+    }
+
     /// Text nested deeper than people nest it is left out, so a crafted document can't exhaust the stack.
     private static func plainText(_ value: Any, depth: Int = 0) -> String {
         guard depth < 24, let node = value as? [String: Any] else { return "" }

@@ -29,6 +29,8 @@ final class QuickPanel: NSPanel {
 
     func toggle() {
         if isVisible { return close() }
+        // Marks the issue to start with, as things are now.
+        search.clear()
         // On the screen being worked on, a little above its middle.
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         guard let area = screen?.visibleFrame else { return }
@@ -142,10 +144,11 @@ private struct QuickSearchView: View {
             if let note {
                 Divider()
                 Text(note).font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(18)
-            } else if !search.hits.isEmpty {
+            } else if !search.shown.isEmpty {
                 Divider()
-                VStack(spacing: 0) {
-                    ForEach(Array(search.hits.enumerated()), id: \.element.id) { index, hit in
+                VStack(alignment: .leading, spacing: 0) {
+                    if search.isEmpty { Text("최근 본 티켓").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 4).accessibilityAddTraits(.isHeader) }
+                    ForEach(Array(search.shown.enumerated()), id: \.element.id) { index, hit in
                         Button { search.choose(index); choose() } label: { QuickRow(hit: hit, isChosen: index == search.place) }.buttonStyle(.plain)
                     }
                 }
@@ -162,7 +165,7 @@ private struct QuickSearchView: View {
     }
 
     private var note: String? {
-        if search.isEmpty { return nil }
+        if search.isEmpty, !search.needsLogin { return nil }
         if search.needsLogin { return "로그인이 필요합니다. Return을 누르면 앱이 열립니다." }
         if search.isWaiting { return nil }
         return search.error ?? (search.hits.isEmpty ? "찾은 이슈가 없습니다. 번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다." : nil)
@@ -175,10 +178,14 @@ private struct QuickRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Circle().fill(StatusLabel.color(hit.statusCategory)).frame(width: 10, height: 10).accessibilityHidden(true)
+            Group {
+                // The status of a recent one isn't known.
+                if hit.status.isEmpty { Image(systemName: "clock").font(.system(size: 12)).opacity(0.7) } else { Circle().fill(StatusLabel.color(hit.statusCategory)).frame(width: 10, height: 10) }
+            }
+            .frame(width: 14).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(hit.summary).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                Text("\(hit.key) · \(hit.status)").font(.system(size: 12)).monospacedDigit().opacity(0.7).lineLimit(1)
+                Text(hit.status.isEmpty ? hit.key : "\(hit.key) · \(hit.status)").font(.system(size: 12)).monospacedDigit().opacity(0.7).lineLimit(1)
             }
             Spacer(minLength: 0)
             if isChosen { Image(systemName: "return").opacity(0.7).accessibilityHidden(true) }

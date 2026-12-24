@@ -33,6 +33,15 @@ public final class AppModel {
     public private(set) var selectedID: Notice.ID?
     public private(set) var open: OpenIssue?
     public var tab = Tab.notices
+    /// Where going back and forward leads, nearest last.
+    private var past: [IssueLink] = []
+    private var future: [IssueLink] = []
+    public var canGoBack: Bool { !past.isEmpty }
+    public var canGoForward: Bool { !future.isEmpty }
+    private var recent: Recents?
+    /// The issues opened last, newest first, without a status.
+    public var recents: [Hit] { recent?.issues ?? [] }
+    @ObservationIgnored private let defaults: UserDefaults?
     /// My issues that aren't done. Nil before the first look.
     public private(set) var work: [Hit]?
     public private(set) var workError: String?
@@ -85,6 +94,7 @@ public final class AppModel {
     static let interval: TimeInterval = 60
     static let readLag: TimeInterval = 180
     static let seenLimit = 2000
+    static let pastLimit = 50
 
     /// Where a comment belongs. With the account in it, one account's text never reaches another's issue.
     private struct CommentSlot: Hashable {
@@ -99,7 +109,8 @@ public final class AppModel {
         var oldest: Date
     }
 
-    public init() {}
+    /// `defaults` keeps the recent issues; without it they are forgotten at the end.
+    public init(defaults: UserDefaults? = nil) { self.defaults = defaults }
 
     public var unreadCount: Int { notices.count { !$0.isRead } }
     /// Nil when nothing is unread, or when only the search works and nobody knows.
@@ -126,7 +137,8 @@ public final class AppModel {
         self.client = client
         session += 1; inboxFailures = 0; isRefreshing = false; isLoadingWork = false; isMarkingAll = false
         cloudID = nil; seen = [:]; readHere = [:]; quietUntil = .distantPast; pendingRead = nil
-        notices = []; selectedID = nil; open = nil
+        notices = []; selectedID = nil; open = nil; past = []; future = []
+        recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
         work = nil; workError = nil; labels = nil; me = nil
         listError = nil; usesFallback = false; hasMoreUnread = false
@@ -135,6 +147,8 @@ public final class AppModel {
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 guard let wait = await self?.refresh() else { return }
+                // To tell whom a comment mentions, before the first banner.
+                await self?.learnAccount()
                 // Kept fresh once someone has looked at it.
                 if self?.work != nil || self?.workError != nil { await self?.refreshWork() }
                 try? await Task.sleep(for: .seconds(wait))
@@ -262,7 +276,7 @@ public final class AppModel {
     public func select(_ id: Notice.ID?) {
         selectedID = id
         guard let notice = selected else { return }
-        if let link = notice.issue { openIssue(link) } else { loading?.cancel(); leave(); open = nil }
+        if let link = notice.issue { openIssue(link) } else { loading?.cancel(); leave(); turn(to: nil); open = nil }
         Task { await markRead(notice.id) }
     }
 
@@ -353,6 +367,32 @@ public final class AppModel {
     }
 
     public func openIssue(_ link: IssueLink) {
+        turn(to: link.key)
+        show(link)
+    }
+
+    public func goBack() {
+        guard let link = past.popLast() else { return }
+        if let left = open?.link { future.append(left) }
+        show(link)
+    }
+
+    public func goForward() {
+        guard let link = future.popLast() else { return }
+        if let left = open?.link { past.append(left) }
+        show(link)
+    }
+
+    /// Remembers the issue that is being left. Another comment of the same one is no step.
+    private func turn(to key: String?) {
+        guard open?.link.key != key else { return }
+        if let left = open?.link { past = (past + [left]).suffix(Self.pastLimit) }
+        // Seen just before a notice that has no issue.
+        if let key, past.last?.key == key { past.removeLast() }
+        future = []
+    }
+
+    private func show(_ link: IssueLink) {
         // Following a link leaves the notice, so the list doesn't point at another issue than the one shown.
         if selected?.issue?.key != link.key { selectedID = nil }
         leave()
@@ -377,7 +417,7 @@ public final class AppModel {
             // Each on its own: without the comments the issue is still shown as it is now.
             do {
                 let issue = try await client.issue(link.key)
-                if isCurrent() { open?.issue = issue }
+                if isCurrent() { open?.issue = issue; recent?.add(issue.key, issue.summary) }
             } catch { failure = error }
             do {
                 let page = try await comments
@@ -390,7 +430,7 @@ public final class AppModel {
     }
 
     private func learnAccount() async {
-        guard me == nil, let client else { return }
+        guard me == nil, let client, quietUntil <= .now else { return }
         let session = session, found = try? await client.accountID()
         if session == self.session, let found { me = found }
     }

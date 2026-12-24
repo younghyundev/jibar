@@ -67,6 +67,15 @@ import Testing
         #expect(wait > 290 && transport.requests("JiraAppInbox").count == asked)
     }
 
+    @Test func asksNothingMoreWhileJiraWantsSilence() async {
+        transport.on("/_edge/tenant_info", #"{"cloudId":"cloud"}"#)
+        transport.on("JiraAppInbox", 429, "")
+        model.connect(client(transport))
+        #expect(await waitUntil { model.listError != nil && !model.isRefreshing })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(transport.requests("/rest/api/3/myself").isEmpty)
+    }
+
     @Test func anOldUnreadMovingUpIsNoNews() async {
         var fresh: [String] = []
         model.onNew = { fresh += $0.map(\.id) }

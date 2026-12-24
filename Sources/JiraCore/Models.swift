@@ -17,6 +17,14 @@ public struct Notice: Identifiable, Equatable, Sendable {
     public let excerpt: String?
     public let url: URL?
     public let issue: IssueLink?
+    /// Nil for a search result.
+    var kind: NoticeKind?
+    /// About something new, not a change to it.
+    var isNew = false
+    /// About an issue that is only watched.
+    var isWatching = false
+    /// The accounts its text mentions.
+    var mentioned: Set<String> = []
 
     public init(id: String, source: Source, date: Date?, isRead: Bool, message: String, actor: String?, avatar: URL? = nil,
                 title: String, excerpt: String?, url: URL?, issue: IssueLink?) {

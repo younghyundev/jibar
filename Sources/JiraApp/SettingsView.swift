@@ -7,7 +7,12 @@ import UserNotifications
 enum Alerts {
     case unknown, notAsked, off, on
 
-    static let wantedKey = "banners", soundKey = "bannerSound", hidesNoteKey = "hidesAlertsNote"
+    static let wantedKey = "banners", soundKey = "bannerSound", hidesNoteKey = "hidesAlertsNote", mutesWatchingKey = "mutesWatchedBanners"
+    /// What is off is kept, so a kind that is new comes until it is turned off.
+    static func mutedKey(_ kind: NoticeKind) -> String { "mutedBanner.\(kind.rawValue)" }
+    static var filter: BannerFilter {
+        BannerFilter(muted: Set(NoticeKind.allCases.filter { UserDefaults.standard.bool(forKey: mutedKey($0)) }), mutesWatching: UserDefaults.standard.bool(forKey: mutesWatchingKey))
+    }
     static var isWanted: Bool { UserDefaults.standard.object(forKey: wantedKey) as? Bool ?? true }
     static var sound: UNNotificationSound? { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true ? .default : nil }
 }
@@ -18,6 +23,7 @@ struct SettingsView: View {
     @AppStorage(Alerts.soundKey) private var wantsSound = true
     @AppStorage(Zoom.key) private var zoom = 1.0
     @State private var showsLogin = false
+    @State private var showsKinds = false
     @State private var testResult: String?
     @State private var loginItem = LoginItem.status
     @State private var startError: String?
@@ -26,6 +32,15 @@ struct SettingsView: View {
         Form {
             Section("알림") {
                 Toggle("새 알림을 배너로 받기", isOn: $wantsBanners)
+                DisclosureGroup(isExpanded: $showsKinds) {
+                    ForEach(NoticeKind.allCases, id: \.self) { MuteToggle(name: $0.name, key: Alerts.mutedKey($0)) }
+                    MuteToggle(name: "지켜보기만 하는 이슈의 알림", key: Alerts.mutesWatchingKey)
+                    Text("끈 알림도 목록에는 나옵니다. 나를 멘션한 알림은 지켜보기만 하는 이슈여도 옵니다.").font(.callout).foregroundStyle(.secondary)
+                } label: {
+                    // On its own only the small arrow opens it.
+                    Text("배너로 받을 알림").frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect).onTapGesture { showsKinds.toggle() }
+                }
+                .disabled(!wantsBanners)
                 Toggle("소리 내기", isOn: $wantsSound).disabled(!wantsBanners)
                 permission
                 LabeledContent("시험 알림") {
@@ -75,6 +90,29 @@ struct SettingsView: View {
                 case .notAsked: Button("허용 요청") { Task { await session.askForAlerts() } }
                 }
             }
+        }
+    }
+}
+
+/// On unless it was turned off.
+private struct MuteToggle: View {
+    let name: String
+    @AppStorage private var isMuted: Bool
+
+    init(name: String, key: String) { self.name = name; _isMuted = AppStorage(wrappedValue: false, key) }
+
+    var body: some View { Toggle(name, isOn: Binding(get: { !isMuted }, set: { isMuted = !$0 })) }
+}
+
+private extension NoticeKind {
+    var name: String {
+        switch self {
+        case .mention: "나를 멘션"
+        case .comment: "댓글"
+        case .assignment: "담당자 지정"
+        case .change: "상태와 내용 변경"
+        case .reaction: "이모지 반응"
+        case .other: "그 밖 (새 이슈, 기한 등)"
         }
     }
 }

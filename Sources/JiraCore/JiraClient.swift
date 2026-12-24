@@ -54,8 +54,8 @@ public struct JiraClient: Sendable {
         }
         fragment Item on InfluentsNotificationHeadItem {
           headNotification {
-            notificationId timestamp readState
-            content { message url bodyItems { document { format data } } entity { title } actor { displayName avatarURL } }
+            notificationId timestamp readState category
+            content { type message url bodyItems { document { format data } } entity { title } actor { displayName avatarURL } }
           }
         }
         """
@@ -112,12 +112,18 @@ public struct JiraClient: Sendable {
 
     private func notice(_ item: InboxItem) -> Notice {
         let url = item.content.url.flatMap { URL(string: $0) }
-        let excerpt = item.content.bodyItems?.lazy.compactMap(\.document)
-            .filter { $0.format == "ADF" }.compactMap { $0.data.flatMap(ADF.plainText(json:)) }.first
-        return Notice(id: item.notificationId, source: .inbox, date: JiraDate.parse(item.timestamp),
-                      isRead: item.readState == "read", message: item.content.message ?? "",
+        let documents = (item.content.bodyItems ?? []).compactMap(\.document).filter { $0.format == "ADF" }.compactMap(\.data)
+        let excerpt = documents.lazy.compactMap(ADF.plainText(json:)).first
+        let link = url.flatMap(site.issueLink), message = item.content.message ?? ""
+        var notice = Notice(id: item.notificationId, source: .inbox, date: JiraDate.parse(item.timestamp),
+                      isRead: item.readState == "read", message: message,
                       actor: item.content.actor?.displayName, avatar: AvatarURL.make(item.content.actor?.avatarURL), title: item.content.entity?.title ?? "(제목 없음)",
-                      excerpt: excerpt, url: url, issue: url.flatMap(site.issueLink))
+                      excerpt: excerpt, url: url, issue: link)
+        notice.kind = NoticeKind(type: item.content.type, isAboutComment: link?.commentID != nil, isDirect: item.category == "direct", message: message)
+        notice.isNew = item.content.type == "created"
+        notice.isWatching = item.category == "watching"
+        notice.mentioned = documents.reduce(into: []) { $0.formUnion(ADF.mentioned(json: $1)) }
+        return notice
     }
 
     // MARK: Issues
@@ -400,12 +406,12 @@ private struct InboxData: Decodable {
 }
 private struct InboxItem: Decodable {
     struct Content: Decodable {
-        let message: String?; let url: String?; let bodyItems: [Body]?; let entity: Entity?; let actor: Person?
+        let type: String?; let message: String?; let url: String?; let bodyItems: [Body]?; let entity: Entity?; let actor: Person?
     }
     struct Body: Decodable { let document: Document? }
     struct Document: Decodable { let format: String?; let data: String? }
     struct Entity: Decodable { let title: String? }
-    let notificationId: String; let timestamp: String?; let readState: String?; let content: Content
+    let notificationId: String; let timestamp: String?; let readState: String?; let category: String?; let content: Content
 }
 private struct Person: Decodable { let displayName: String?; let avatarURL: String?; let avatarUrls: [String: String]? }
 private struct Named: Decodable { let name: String? }

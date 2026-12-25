@@ -16,11 +16,17 @@ Jibar requires macOS 15 or later and supports Apple silicon and Intel Macs.
 brew install --cask younghyundev/tap/jibar
 ```
 
-The app is not notarized by Apple, so the cask removes the macOS quarantine flag during installation to allow the app to open. To update, run the following command. You may see a prompt to allow keychain access again after updating.
+The app is not notarized by Apple, so the cask removes the macOS quarantine flag during installation to allow the app to open. You can also update with the following command. You may see a prompt to allow keychain access again after updating.
 
 ```sh
 brew upgrade --cask jibar
 ```
+
+## Automatic updates
+
+Starting with version 0.1.2, the app checks for new versions at launch and every six hours, then downloads them in the background. Click **Restart** (다시 시작) in the notice above the list or quit the app to install the update. You can turn off **Automatically update** (자동으로 업데이트) in the General (일반) tab of settings (`⌘,`). To check immediately, choose Jibar > **Check for updates…** (업데이트 확인…) from the menu. Apps built from source do not update automatically.
+
+Update files come from releases in this GitHub repository. The app checks their SHA-256 values and code signatures. Because the app is not notarized, you may be asked to allow keychain access again after an update.
 
 ## Requirements
 
@@ -66,9 +72,9 @@ Click the dinosaur in the menu bar to view unread notifications. Select a notifi
 
 The left sidebar and menu bar window have Notifications (알림) and My work (내 작업) tabs. My work shows up to 100 of the most recently updated, unfinished issues assigned to you, grouped by status. Select an item in the menu bar to open it in the app window.
 
-Read notifications appear dimmed.
+Read notifications appear dimmed. The Dock icon also shows the number of unread notifications.
 
-In the Notifications tab or menu bar window, click **Mark all as read** (모두 읽음) and confirm to mark notifications received up to that point as read in Jira too. Use the button next to the tab to refresh the list.
+In the Notifications tab or menu bar window, click **Mark all as read** (모두 읽음) and confirm to mark notifications received up to that point as read in Jira too. The refresh button next to the Notifications and My work tabs reloads both the list and the open issue. `⌘R` does the same.
 
 Select a notification in the main window to open its issue and comments. You can open the issue in a browser or mark the notification as read from its context menu. Enter a comment and click **Send** (보내기). If a message says the app could not confirm whether the comment was saved, refresh to check before sending it again.
 
@@ -76,11 +82,13 @@ Profile pictures appear next to names in notifications, comments, assignee and r
 
 In the issue details on the right, you can change the status, assignee, reporter, priority, start date, due date, components, fix versions, and labels. Selections are saved to Jira immediately. Dates require you to click **Save** (저장). You cannot change fields without permission. In a narrow window, use the details button in the toolbar to switch between the issue body and details. Status transitions that require additional input must be completed in a browser.
 
-Replies appear indented below the original comment. Click **Reply** (답글) below a comment to reply. If Jira does not accept it as a reply, it is posted as a new comment and the app notifies you. To mention someone in a comment, type @ followed by their name and select them from the list. An @name not selected from the list is plain text. A name inserted as a mention appears in the accent color in the text field. Editing the name turns it into plain text.
+Comments appear in bubbles, with your own comments in blue. A date separator appears when the date changes. Replies appear indented below the original comment. Hover over a comment and click **Reply** (답글) next to the name to reply. If Jira does not accept it as a reply, it is posted as a new comment and the app notifies you. To mention someone in a comment, type @ followed by their name and select them from the list. An @name not selected from the list is plain text. A name inserted as a mention appears in the accent color in the text field. Editing the name turns it into plain text.
 
-**Edit** (수정) and **Delete** (삭제) appear below your own comments. You can edit comments in the app if they contain only text, line breaks, links, and mentions. If a comment has formatting that would be lost when edited in the app, such as tables, images, or bold text, **Edit on web** (웹에서 수정) appears instead. If the comment has changed elsewhere in the meantime, the app does not save it and notifies you. Deletion requires confirmation and cannot be undone.
+Hover over a comment to show the ⋯ button next to the name. The ⋯ menu on your own comments contains **Edit** (수정) and **Delete…** (삭제…). You can edit comments in the app if they contain only text, line breaks, links, and mentions. If a comment has formatting that would be lost when edited in the app, such as tables, images, or bold text, **Edit on web** (웹에서 수정) appears instead. If the comment has changed elsewhere in the meantime, the app does not save it and notifies you. Deletion requires confirmation and cannot be undone.
 
 Use the search field at the top left to search by issue number or words in the title. Enter the full issue key or just the number. Words must match from the beginning. You can also paste an issue link. Press Return to go directly to the issue.
+
+Right-click an issue in the list to use **Copy link** (링크 복사) or **Open in browser** (브라우저에서 열기).
 
 Use the back and forward buttons in the toolbar or `⌘[` and `⌘]` to navigate through previously viewed issues.
 
@@ -91,7 +99,12 @@ The app reads the original Jira document and displays the issue body similarly t
 Use `⌘+`, `⌘-`, and `⌘0` to adjust the size of text and the issue body. The size persists when you reopen the app. The window can be reduced to approximately 560 x 410.
 
 - `⌃⌘J`: Open the search bar
-- `⌘F`: Find an issue
+- `⇧⌘F`: Find an issue
+- `⌘F`: Find text in the issue body and comments. If no issue is open, focus the issue search field
+- `⌘G`, `⇧⌘G`: Find next or previous. Press esc to close
+- `⇧⌘O`: Open in browser
+- `⌥⌘I`: Show or hide details
+- `⌘1`, `⌘2`: Open Notifications or My work
 - `⌘[`, `⌘]`: Go back and forward through previously viewed issues
 - `⌘R`: Refresh the list and open issue
 - `⌘↩`: Send a comment
@@ -118,7 +131,7 @@ Build the app before running the demo. If you start it with `swift run`, it exit
 - Only the 50 most recent comments are displayed.
 - Only `atlassian.net` sites are supported.
 - Image attachments are not yet supported.
-- You cannot add emoji reactions with an API token, and existing reactions do not appear in the app. Click **Add emoji on web** (웹에서 이모지 달기) below a comment to open that comment in a browser.
+- You cannot add emoji reactions with an API token, and existing reactions do not appear in the app. Click **Add emoji on web** (웹에서 이모지 달기) in the comment’s ⋯ menu to open that comment in a browser.
 
 ## Source structure
 

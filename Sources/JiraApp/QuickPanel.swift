@@ -210,15 +210,15 @@ private struct QuickRow: View {
 }
 
 /// The blur of what is behind the window; SwiftUI's materials only blur what is in it.
-private struct Backdrop: NSViewRepresentable {
-    private static let radius: CGFloat = 14
+struct Backdrop: NSViewRepresentable {
+    var radius: CGFloat = 14
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = .popover; view.blendingMode = .behindWindow; view.state = .active
-        let side = Self.radius * 2 + 1
-        let mask = NSImage(size: NSSize(width: side, height: side), flipped: false) { NSBezierPath(roundedRect: $0, xRadius: Self.radius, yRadius: Self.radius).fill(); return true }
-        mask.capInsets = NSEdgeInsets(top: Self.radius, left: Self.radius, bottom: Self.radius, right: Self.radius); mask.resizingMode = .stretch
+        let radius = radius, side = radius * 2 + 1
+        let mask = NSImage(size: NSSize(width: side, height: side), flipped: false) { NSBezierPath(roundedRect: $0, xRadius: radius, yRadius: radius).fill(); return true }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius); mask.resizingMode = .stretch
         view.maskImage = mask
         return view
     }

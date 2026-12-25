@@ -5,10 +5,15 @@ struct MainView: View {
     let session: Session
     @State private var columns = NavigationSplitViewVisibility.automatic
     @AppStorage(Zoom.key) private var zoom = 1.0
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     private var model: AppModel { session.model }
 
     var body: some View {
         content.frame(minWidth: 560, minHeight: 360 * max(1, zoom))
+            .onAppear {
+                session.setOpeners(window: { openWindow(id: "main") }, settings: { openSettings() })
+            }
             // ⌘+ is ⇧⌘= on most keyboards; ⌘= should do too.
             .background { Button("") { zoom = Zoom.larger(zoom) }.keyboardShortcut("=").opacity(0).accessibilityHidden(true) }
     }
@@ -29,10 +34,7 @@ struct MainView: View {
             } detail: {
                 DetailView(session: session)
             }
-            .onChange(of: session.findRequests) { if columns == .detailOnly { columns = .all } }
-            .toolbar {
-                Button("새로고침", systemImage: "arrow.clockwise", action: session.reload).help("새로고침 (⌘R)")
-            }
+            .onChange(of: session.findRequests + session.listRequests) { if columns == .detailOnly { columns = .all } }
         }
     }
 }
@@ -53,10 +55,11 @@ struct Sidebar: View {
                     if model.isRefreshing || model.isLoadingWork {
                         ProgressView().controlSize(.small).frame(width: 32, height: 28).accessibilityLabel("새로고침하는 중")
                     } else {
-                        IconButton(name: "목록 새로고침", icon: "arrow.clockwise", action: session.refreshList)
+                        IconButton(name: "새로고침 (⌘R)", icon: "arrow.clockwise", action: session.reload)
                     }
                 }
                 .padding(.leading, 12).padding(.trailing, 8).padding(.bottom, 8)
+                UpdateNote(session: session)
                 AlertsNote(session: session)
                 if model.tab == .notices { MarkAllBar(model: model).padding(.horizontal, 12).padding(.bottom, 4) }
                 switch model.tab {
@@ -114,7 +117,7 @@ struct HitList: View {
         })) {
             ForEach(model.hits ?? []) { hit in
                 HitRow(hit: hit).tag(hit.key).contextMenu {
-                    if let url = model.client?.site.issueURL(hit.key) { Button("브라우저에서 열기") { openInBrowser(url) } }
+                    if let url = model.client?.site.issueURL(hit.key) { LinkButtons(url: url) }
                 }
             }
         }
@@ -175,7 +178,7 @@ struct NoticeList: View {
             ForEach(model.notices) { notice in
                 NoticeRow(notice: notice).tag(notice.id).contextMenu {
                     if !notice.isRead { Button("읽음으로 표시") { Task { await model.markRead(notice.id) } } }
-                    if let url = notice.url { Button("브라우저에서 열기") { openInBrowser(url) } }
+                    if let url = notice.url { LinkButtons(url: url) }
                 }
             }
         }
@@ -262,7 +265,9 @@ struct DetailView: View {
         }
         .navigationTitle(model.open.map { $0.issue?.summary ?? $0.link.key } ?? "Jibar")
         .navigationSubtitle(model.open?.issue.map { "\($0.key) · \($0.status)" } ?? "")
-        .onChange(of: model.open?.link) { showsInstead = false; doomed = nil }
+        .onChange(of: model.open?.link) { showsInstead = false; doomed = nil; session.finder.hide() }
+        .onChange(of: session.finder.requests) { showsInstead = false }
+        .onChange(of: session.detailsRequests) { if model.open?.issue != nil { toggleDetails() } }
         .confirmationDialog("이 댓글을 지울까요?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }), presenting: doomed) { id in
             Button("지우기", role: .destructive) { Task { await model.deleteComment(id) } }
             Button("취소", role: .cancel) {}
@@ -278,13 +283,15 @@ struct DetailView: View {
                 ToolbarItemGroup {
                     if let open = model.open, let url = session.openURL {
                         CopyLinkButton(session: session).id(url)
-                        Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.help("브라우저에서 열기")
-                        Button("세부정보", systemImage: "sidebar.right") { if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() } }
-                            .help((isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기" : "세부정보 보기").disabled(open.issue == nil)
+                        Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.help("브라우저에서 열기 (⇧⌘O)")
+                        Button("세부정보", systemImage: "sidebar.right", action: toggleDetails)
+                            .help((isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기 (⌥⌘I)" : "세부정보 보기 (⌥⌘I)").disabled(open.issue == nil)
                     }
                 }
             }
     }
+
+    private func toggleDetails() { if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() } }
 
     private var columns: some View {
         HStack(spacing: 0) {
@@ -303,15 +310,17 @@ struct DetailView: View {
         if let open = model.open {
             VStack(spacing: 0) {
                 if let issue = open.issue, let comments = open.comments, let client = model.client {
+                    if session.finder.isShown { FindBar(finder: session.finder) }
                     IssueWebView(page: IssuePage.page(issue: issue, comments: comments, focus: open.focus, me: model.me, site: client.site),
-                                 focus: open.focus, client: client, zoom: zoom, openIssue: model.openIssue) { action in
+                                 focus: open.focus, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
+                                 menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
                         switch action {
                         case .reply(let id): model.startReply(to: id)
-                        case .editOnWeb(let id) where model.hasChange(of: id): model.startEdit(of: id)
                         case .react(let id), .editOnWeb(let id): openInBrowser(client.site.issueURL(issue.key).appending(queryItems: [URLQueryItem(name: "focusedCommentId", value: id)]))
                         case .edit(let id): model.startEdit(of: id)
                         case .delete(let id): if model.canDelete(id) { doomed = id }
-                        case .editIssue: openInBrowser(client.site.issueURL(issue.key))
+                        case .showOnWeb: openInBrowser(client.site.issueURL(issue.key))
+                        case .menu: break
                         }
                     }
                     Divider()
@@ -375,6 +384,21 @@ private struct CopyLinkButton: View {
                 if !Task.isCancelled { isDone = false }
             }
     }
+}
+
+/// In the menu of a row.
+struct LinkButtons: View {
+    let url: URL
+
+    var body: some View {
+        Button("링크 복사") { putOnPasteboard(url) }
+        Button("브라우저에서 열기") { openInBrowser(url) }
+    }
+}
+
+@discardableResult @MainActor func putOnPasteboard(_ url: URL) -> Bool {
+    NSPasteboard.general.clearContents()
+    return NSPasteboard.general.setString(url.absoluteString, forType: .string)
 }
 
 func openInBrowser(_ url: URL) {

@@ -313,8 +313,9 @@ import Testing
 
     @Test func onlyTheAppsOwnLinksAskForAnAction() {
         func action(_ path: String) -> IssuePage.Action? { IssuePage.action(URL(string: IssuePage.actionPrefix + path)!) }
-        #expect(action("reply/12") == .reply("12") && action("react/12") == .react("12") && action("edit/1") == .edit("1"))
-        #expect(action("web/1") == .editOnWeb("1") && action("delete/1") == .delete("1") && action("issue") == .editIssue)
+        #expect(action("reply/12") == .reply("12") && action("menu/12") == .menu("12") && action("issue") == .showOnWeb)
+        // Asked for in the menu, not by a link.
+        #expect(action("delete/1") == nil && action("edit/1") == nil && action("react/1") == nil)
         #expect(action("reply/x") == nil && action("other/1") == nil && action("issue/1") == nil)
         for link in ["jira-app:delete/1", "jira-app:issue", "jira-app:x/delete/1", "https://a.b/reply/1"] { #expect(IssuePage.action(URL(string: link)!) == nil) }
     }

@@ -7,11 +7,27 @@ import Observation
 @MainActor @Observable
 final class Session {
     let model = AppModel(defaults: CommandLine.arguments.contains("--demo") ? nil : .standard)
-    /// Set by the menu bar label, the one view that always exists.
-    @ObservationIgnored var openWindow: () -> Void = {}
+    /// Set by the main window, which is there at every launch. They work after it is closed too.
+    @ObservationIgnored private var openWindow: (() -> Void)?
+    @ObservationIgnored private var openSettings: (() -> Void)?
+    @ObservationIgnored private var hidesFirstWindow = false
     @ObservationIgnored private let transport: Transport = CommandLine.arguments.contains("--demo") ? DemoTransport() : NetworkTransport()
     /// Goes up when the search field should take the keyboard.
     var findRequests = 0
+    /// Goes up when the lists, and when the details, are asked for from the menu.
+    private(set) var listRequests = 0
+    private(set) var detailsRequests = 0
+    let finder = PageFinder()
+    let versionText = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    static let helpPage = URL(string: "https://github.com/younghyundev/jibar#readme")!
+    static let updatesKey = "updatesAutomatically"
+    static var updatesItself: Bool { UserDefaults.standard.object(forKey: updatesKey) as? Bool ?? true }
+    private static let updateInterval = Duration.seconds(6 * 60 * 60)
+    /// Only what package.sh made says that it is a release.
+    @ObservationIgnored private(set) lazy var updater = Updater(
+        version: Bundle.main.object(forInfoDictionaryKey: "JibarRelease") as? Bool == true ? AppVersion(versionText) : nil,
+        app: Bundle.main.bundleURL, bundleID: Bundle.main.bundleIdentifier ?? "",
+        transport: NetworkTransport { $0.host() == "github.com" || $0.host()?.hasSuffix(".githubusercontent.com") == true })
     /// Goes up with every link copied.
     private(set) var linkCopies = 0
     private(set) var alerts = Alerts.unknown
@@ -40,6 +56,12 @@ final class Session {
             await askForAlerts()
         }
         resumeHotKey()
+        Task {
+            while updater.version != nil {
+                if Self.updatesItself { await updater.check() }
+                try? await Task.sleep(for: Self.updateInterval, clock: .continuous)
+            }
+        }
         Task {
             let site = Site(savedSite), credentials = await Self.loadCredentials()
             // A login made meanwhile in Settings wins.
@@ -70,6 +92,7 @@ final class Session {
         guard await Task.detached(operation: { Keychain.save(credentials) }).value else { return "키체인에 저장하지 못했습니다." }
         UserDefaults.standard.set(site.host, forKey: Self.siteKey)
         UserDefaults.standard.set(credentials.email, forKey: Self.emailKey)
+        finder.reset()
         model.connect(client)
         return nil
     }
@@ -80,9 +103,62 @@ final class Session {
         self?.showWindow()
     } logIn: { [weak self] in self?.showWindow() }
 
+    func setOpeners(window: @escaping () -> Void, settings: @escaping () -> Void) {
+        openWindow = window; openSettings = settings
+        if hidesFirstWindow { hideFirstWindow() }
+    }
+
+    /// Not before it has said how to open it again.
+    func hideFirstWindow() {
+        hidesFirstWindow = openWindow == nil
+        guard !hidesFirstWindow else { return }
+        // Once it is done appearing.
+        DispatchQueue.main.async { NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix("main") == true }.forEach { $0.close() } }
+    }
+
     func showWindow() {
-        openWindow()
+        openWindow?()
         NSApp.activate()
+    }
+
+    func showSettings() {
+        NSApp.activate()
+        openSettings?()
+    }
+
+    /// From the menu: the answer stands in the settings.
+    func checkForUpdate() {
+        showSettings()
+        Task { await updater.check() }
+    }
+
+    private func tellOfFailure() {
+        let alert = NSAlert()
+        alert.messageText = "업데이트를 설치하지 못했습니다"
+        alert.informativeText = "설정의 일반 탭에서 업데이트 상태를 확인하세요."
+        NSApp.activate()
+        alert.runModal()
+    }
+
+    func restartToUpdate() {
+        if model.hasDrafts {
+            let alert = NSAlert()
+            alert.messageText = "쓰던 댓글이 있습니다"
+            alert.informativeText = "지금 다시 시작하면 보내지 않은 댓글이 사라집니다."
+            alert.addButton(withTitle: "취소"); alert.addButton(withTitle: "다시 시작").hasDestructiveAction = true
+            NSApp.activate()
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        // Waits until this one is gone.
+        let opener = Process()
+        opener.executableURL = URL(filePath: "/bin/sh")
+        opener.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh", "\(ProcessInfo.processInfo.processIdentifier)", Bundle.main.bundlePath]
+        guard (try? opener.run()) != nil else { return tellOfFailure() }
+        guard updater.install() else {
+            opener.terminate()
+            return tellOfFailure()
+        }
+        NSApp.terminate(nil)
     }
 
     func refreshList() {
@@ -96,10 +172,21 @@ final class Session {
     var openURL: URL? { model.open.flatMap { model.client?.site.issueURL($0.link.key) } }
 
     func copyLink() {
-        guard let openURL else { return }
-        NSPasteboard.general.clearContents()
-        if NSPasteboard.general.setString(openURL.absoluteString, forType: .string) { linkCopies += 1 }
+        if let openURL, putOnPasteboard(openURL) { linkCopies += 1 }
     }
+
+    func openOnWeb() { if let openURL { openInBrowser(openURL) } }
+    func toggleDetails() { detailsRequests += 1 }
+
+    /// In the open issue, or for one while there is none.
+    func find() { if model.open?.issue != nil, model.open?.comments != nil { finder.show() } else { findRequests += 1 } }
+
+    func findAgain(backwards: Bool = false) {
+        if !finder.isShown || !finder.isInSight { find() }
+        Task { await finder.find(backwards: backwards) }
+    }
+
+    func show(_ tab: AppModel.Tab) { model.query = ""; model.tab = tab; listRequests += 1 }
 
     func reload() {
         refreshList()

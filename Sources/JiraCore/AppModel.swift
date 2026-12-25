@@ -595,6 +595,8 @@ public final class AppModel {
         return slot
     }
 
+    /// Something written here would be lost with the app.
+    public var hasDrafts: Bool { !drafts.isEmpty }
     public func draft(_ key: String) -> String { drafts[slot(key)] ?? "" }
     /// What is being sent stays as it is, with its mentions and the comment it answers, until Jira has answered.
     public func setDraft(_ text: String, for key: String) {

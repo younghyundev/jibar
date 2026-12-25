@@ -59,11 +59,13 @@ private func text(_ text: String, marks: String = "[]") -> String { #"{"type":"t
     @Test func onlyMyCommentsCanBeChanged() async throws {
         await open()
         let open = try #require(model.open), issue = try #require(open.issue), comments = try #require(open.comments)
+        func menu(_ id: String, me: String?) -> [IssuePage.Action]? { comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: me) } }
+        #expect(menu("1", me: model.me) == [.edit("1"), .react("1"), .delete("1")] && menu("4", me: model.me) == [.editOnWeb("4"), .react("4"), .delete("4")])
+        #expect(IssuePage.menu(for: try #require(comments.comments.first { $0.id == "4" }), me: model.me, hasChange: true).first == .edit("4"))
+        #expect(menu("2", me: model.me) == [.react("2")] && menu("1", me: nil) == [.react("1")])
         let html = IssuePage.page(issue: issue, comments: comments, focus: nil, me: model.me, site: site).html
-        let link = IssuePage.actionPrefix
-        #expect(html.contains(link + "edit/1") && html.contains(link + "delete/1") && html.contains(link + "web/4") && html.contains(link + "delete/4"))
-        #expect(!html.contains("edit/2") && !html.contains("delete/2") && !html.contains("edit/4") && html.contains(link + "issue"))
-        #expect(!IssuePage.page(issue: issue, comments: comments, focus: nil, site: site).html.contains("/delete/"))
+        #expect(html.contains("id=\"comment-1\" class=\"comment mine\"") && html.contains("id=\"comment-2\" class=\"comment\""))
+        #expect(["menu/1", "reply/2", "issue"].allSatisfy { html.contains(IssuePage.actionPrefix + $0) })
         model.startEdit(of: "2"); model.startEdit(of: "4")
         #expect(model.editedComment("AB-1") == nil && !model.canDelete("2") && model.canDelete("4") && model.replyCount("1") == 1)
         await model.deleteComment("2")

@@ -9,6 +9,9 @@ struct IssueWebView: NSViewRepresentable {
     let client: JiraClient
     let zoom: Double
     let openIssue: (IssueLink) -> Void
+    let finder: PageFinder
+    /// What the menu of a comment offers.
+    let menu: (String) -> [IssuePage.Action]
     let act: (IssuePage.Action) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -22,6 +25,7 @@ struct IssueWebView: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.underPageBackgroundColor = .textBackgroundColor
+        finder.view = view
         return view
     }
 
@@ -48,16 +52,39 @@ struct IssueWebView: NSViewRepresentable {
                 return action.navigationType == .other && action.request.url == parent?.client.site.url ? .allow : .cancel
             }
             if let url = action.request.url {
-                if let action = IssuePage.action(url) { parent?.act(action) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
+                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if let action = IssuePage.action(url) { parent?.act(action) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
             }
             return .cancel
+        }
+
+        /// Under the button that was pressed, also when that was done with the keyboard.
+        private func showMenu(of id: String, in view: WKWebView) {
+            let menu = NSMenu(), page = shown
+            for action in parent?.menu(id) ?? [] {
+                let item = NSMenuItem(title: action.title, action: #selector(choose), keyEquivalent: "")
+                item.target = self; item.representedObject = action
+                if case .editOnWeb = action { item.toolTip = "앱에서 고치면 서식이 사라지는 댓글입니다" }
+                if case .delete = action { menu.addItem(.separator()) }
+                menu.addItem(item)
+            }
+            let script = "const r = document.getElementById('comment-' + id)?.querySelector('.more')?.getBoundingClientRect(); return r ? [r.left, r.bottom] : null"
+            view.callAsyncJavaScript(script, arguments: ["id": id], in: nil, in: .defaultClient) { [weak self, weak view] result in
+                guard let view, view.window != nil, self?.shown == page, !menu.items.isEmpty, let place = try? result.get() as? [Double], place.count == 2 else { return }
+                menu.popUp(positioning: nil, at: NSPoint(x: place[0] * view.pageZoom, y: place[1] * view.pageZoom + 4), in: view)
+            }
+        }
+
+        @objc private func choose(_ item: NSMenuItem) {
+            if let action = item.representedObject as? IssuePage.Action { parent?.act(action) }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let shown, !failed, let parent else { return }
             let arguments: [String: Any] = ["bodies": shown.bodies, "focus": parent.focus ?? NSNull()]
             webView.callAsyncJavaScript(IssuePage.fillScript, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in
-                guard case .failure = result, self?.shown == shown else { return }
+                guard self?.shown == shown else { return }
+                parent.finder.pageChanged()
+                guard case .failure = result else { return }
                 self?.failed = true
                 webView.loadHTMLString("<p>본문을 표시하지 못했습니다. 브라우저에서 열어 보세요.</p>", baseURL: parent.client.site.url)
             }
@@ -89,6 +116,21 @@ struct IssueWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {
             images.removeValue(forKey: ObjectIdentifier(task))?.cancel()
+        }
+    }
+}
+
+private extension IssuePage.Action {
+    /// In the menu.
+    var title: String {
+        switch self {
+        case .reply: "답글"
+        case .menu: "더 보기"
+        case .react: "웹에서 이모지 달기"
+        case .edit: "수정"
+        case .editOnWeb: "웹에서 수정"
+        case .delete: "삭제…"
+        case .showOnWeb: "브라우저에서 열기"
         }
     }
 }

@@ -12,29 +12,40 @@ struct JiraApp: App {
         }
         .defaultSize(width: 1080, height: 720)
         .windowResizability(.contentMinSize)
+        // Also when it was closed before the app quit: it is what opens the windows later on.
+        .defaultLaunchBehavior(.presented)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if delegate.session.updater.version != nil { Button("업데이트 확인…") { delegate.session.checkForUpdate() } }
+            }
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .toolbar) {
                 Button("새로고침") { delegate.session.reload() }.keyboardShortcut("r")
+                Button("세부정보 보기 또는 숨기기") { delegate.session.toggleDetails() }.keyboardShortcut("i", modifiers: [.command, .option])
             }
             CommandGroup(replacing: .textEditing) {
-                Button("이슈 찾기") { delegate.session.findRequests += 1 }.keyboardShortcut("f")
+                Button("본문에서 찾기") { delegate.session.find() }.keyboardShortcut("f")
+                Button("다음 찾기") { delegate.session.findAgain() }.keyboardShortcut("g")
+                Button("이전 찾기") { delegate.session.findAgain(backwards: true) }.keyboardShortcut("g", modifiers: [.command, .shift])
+                Button("이슈 찾기") { delegate.session.findRequests += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
+                Divider()
                 Button("티켓 링크 복사") { delegate.session.copyLink() }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
             }
             ZoomCommands()
             CommandMenu("이동") {
+                Button("알림") { delegate.session.show(.notices) }.keyboardShortcut("1")
+                Button("내 작업") { delegate.session.show(.work) }.keyboardShortcut("2")
+                Divider()
                 Button("뒤로") { delegate.session.model.goBack() }.keyboardShortcut("[")
                 Button("앞으로") { delegate.session.model.goForward() }.keyboardShortcut("]")
+                Divider()
+                Button("브라우저에서 열기") { delegate.session.openOnWeb() }.keyboardShortcut("o", modifiers: [.command, .shift])
+            }
+            CommandGroup(replacing: .help) {
+                Button("Jibar 도움말") { openInBrowser(Session.helpPage) }
             }
         }
-
-        MenuBarExtra {
-            MenuPanel(session: delegate.session)
-        } label: {
-            MenuLabel(session: delegate.session)
-        }
-        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView(session: delegate.session)
@@ -45,6 +56,7 @@ struct JiraApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let session = Session()
+    private var menuBar: MenuBar?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
@@ -52,13 +64,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [session] _ in
                 MainActor.assumeIsolated { session.refreshList() }
             }
+        menuBar = MenuBar(session: session)
         session.start()
         // With the Mac, only the menu bar item: the window comes when it is wanted.
-        if LoginItem.isLaunching { NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix("main") == true }.forEach { $0.close() } }
+        if LoginItem.isLaunching { session.hideFirstWindow() }
     }
 
     /// Back from the system's settings, perhaps.
     func applicationDidBecomeActive(_ notification: Notification) { Task { await session.checkAlerts() } }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // One that was asked for by hand waits for its button.
+        if Session.updatesItself { session.updater.install() } else { session.updater.discard() }
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 

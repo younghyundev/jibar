@@ -27,7 +27,7 @@ struct WorkList: View {
                 Section {
                     ForEach(group.issues) { hit in
                         HitRow(hit: hit, showsStatus: false).tag(hit.key).contextMenu {
-                            if let url = model.client?.site.issueURL(hit.key) { Button("브라우저에서 열기") { openInBrowser(url) } }
+                            if let url = model.client?.site.issueURL(hit.key) { LinkButtons(url: url) }
                         }
                     }
                 } header: { WorkHeader(group: group) }

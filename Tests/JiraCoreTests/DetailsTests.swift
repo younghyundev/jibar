@@ -257,6 +257,19 @@ struct ThreadTests {
         #expect(replies.lowerBound < third.lowerBound && third.lowerBound < second.lowerBound)
     }
 
+    @Test func daysStandAboveTheThreadsThatBeganOnThem() {
+        let calendar = Calendar.current, now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 26))!
+        func said(_ id: String, _ parent: String? = nil, year: Int = 2026, day: Int) -> JiraCore.Comment {
+            JiraCore.Comment(id: id, author: "가", created: calendar.date(from: DateComponents(year: year, month: 12, day: day, hour: 9, minute: 5)), edited: id == "4", body: .jira(id), parentID: parent)
+        }
+        let issue = Issue(key: "AB-1", summary: "", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil, reporter: nil, updated: nil, description: .jira(""))
+        let comments = [said("1", year: 2025, day: 31), said("2", day: 24), said("3", day: 24), said("4", "2", day: 25), said("5", "2", day: 24), comment("6")]
+        let html = IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: 6), focus: nil, site: site, now: now).html
+        #expect(html.matches(of: /<h3 class="day">(.*?)<\/h3>/).map { String($0.output.1) } == ["2025년 12월 31일 수요일", "12월 24일 목요일"])
+        #expect(html.matches(of: /<time title="(.*?)">(.*?)<\/time>/).map { String($0.output.2) } == ["오전 9:05", "오전 9:05", "12월 25일 오전 9:05 · 수정됨", "오전 9:05", "오전 9:05"])
+        #expect(html.contains("title=\"2026년 12월 25일 오전 9:05\""))
+    }
+
     @Test func readsTheParentOfAReply() async throws {
         let transport = FakeTransport()
         transport.on("/rest/api/3/issue/AB-1/comment", #"{"total":2,"comments":[{"id":"8","parentId":7,"renderedBody":"답"},{"id":"7","renderedBody":"글"}]}"#)

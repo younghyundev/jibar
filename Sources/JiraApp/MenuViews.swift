@@ -1,28 +1,17 @@
 import JiraCore
 import SwiftUI
 
-struct MenuLabel: View {
-    let session: Session
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        let count = session.model.unreadText
-        HStack {
-            Image(nsImage: Dinosaur.menuImage)
-            if let count { Text(count) }
-        }
-        .accessibilityLabel(count.map { "Jibar, 안 읽은 알림 \($0)개" } ?? "Jibar")
-        .task { session.openWindow = { openWindow(id: "main") } }
-    }
-}
-
 struct MenuPanel: View {
     let session: Session
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.openSettings) private var openSettings
-    private var model: AppModel { session.model }
-
+    /// How high it may be.
+    let room: CGFloat
+    let close: () -> Void
+    let resized: (CGFloat) -> Void
     @State private var tab = AppModel.Tab.notices
+    @AppStorage(Zoom.key) private var zoom = 1.0
+    private var model: AppModel { session.model }
+    /// Leaves room for what stands above and below the list, so that its buttons are always within reach.
+    private var listLimit: CGFloat { min(440, max(88, room - 220 * max(1, zoom))) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -30,6 +19,7 @@ struct MenuPanel: View {
                 Text("로그인이 필요합니다").padding(16)
             } else {
                 TabPicker(tab: $tab, unread: model.unreadText).padding(12)
+                UpdateNote(session: session)
                 Divider()
                 switch tab {
                 case .notices: notices
@@ -41,12 +31,15 @@ struct MenuPanel: View {
                 IconButton(name: "창 열기", icon: "macwindow", action: show)
                 IconButton(name: "새로고침", icon: "arrow.clockwise", action: session.refreshList)
                 Spacer()
-                IconButton(name: "설정", icon: "gearshape") { dismiss(); openSettings(); NSApp.activate() }
+                IconButton(name: "설정", icon: "gearshape") { close(); session.showSettings() }
                 IconButton(name: "종료", icon: "power") { NSApp.terminate(nil) }
             }
             .padding(8)
         }
-        .frame(width: 360)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resized($0) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Backdrop(radius: 12))
     }
 
     @ViewBuilder private var notices: some View {
@@ -61,7 +54,7 @@ struct MenuPanel: View {
         } else {
             MarkAllBar(model: model).padding(.horizontal, 12).padding(.vertical, 8)
             Divider()
-            rows(height: CGFloat(unread.count) * 88) {
+            MenuList(guess: CGFloat(unread.count) * 88, limit: listLimit) {
                 ForEach(unread) { notice in
                     MenuRow { model.tab = .notices; model.select(notice.id); show() } label: { NoticeRow(notice: notice) }
                     Divider()
@@ -74,7 +67,7 @@ struct MenuPanel: View {
         VStack(spacing: 0) {
             if model.work != nil, let error = model.workError { NoteBar(text: error) }
             if let work = model.work, !work.isEmpty {
-                rows(height: CGFloat(work.count) * 64 + CGFloat(model.workGroups.count) * 32) {
+                MenuList(guess: CGFloat(work.count) * 64 + CGFloat(model.workGroups.count) * 32, limit: listLimit) {
                     ForEach(model.workGroups) { group in
                         WorkHeader(group: group).padding(.horizontal, 12).padding(.top, 8)
                         ForEach(group.issues) { hit in
@@ -89,13 +82,26 @@ struct MenuPanel: View {
         .task { await model.refreshWork() }
     }
 
-    private func rows(height: CGFloat, @ViewBuilder content: () -> some View) -> some View {
-        ScrollView { LazyVStack(alignment: .leading, spacing: 0, content: content) }.frame(height: min(height, 440))
-    }
-
     private func show() {
-        dismiss()
+        close()
         session.showWindow()
+    }
+}
+
+/// As high as its rows, up to a limit.
+private struct MenuList<Content: View>: View {
+    /// Until they are drawn.
+    let guess: CGFloat
+    let limit: CGFloat
+    @ViewBuilder let content: Content
+    @State private var height: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            // Not lazy: what is guessed for rows not drawn depends on the height, which would never settle.
+            VStack(alignment: .leading, spacing: 0) { content }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .frame(height: min(height ?? guess, limit))
     }
 }
 

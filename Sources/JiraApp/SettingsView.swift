@@ -54,6 +54,7 @@ struct GeneralSettings: View {
                     ForEach(Zoom.steps, id: \.self) { Text($0, format: .percent.precision(.fractionLength(0))).tag($0) }
                 }
             }
+            UpdateSettings(session: session)
             Section("계정") {
                 if session.model.phase == .ready, !showsLogin {
                     LabeledContent("사이트", value: session.savedSite)

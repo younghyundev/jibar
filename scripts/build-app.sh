@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Builds dist/Jibar.app. Signed with this Mac's own code-signing identity when there is one:
 # the Keychain then remembers "Always Allow" across rebuilds. Otherwise signed ad hoc.
-# With --release <version>, as package.sh calls it: dist/release/Jibar.app for both kinds of Mac, signed ad hoc.
+# With --release <version>, as package.sh calls it: dist/release/Jibar.app for both kinds of Mac, signed ad hoc. Only this one updates itself.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 build=(swift build -c release --product JiraApp)
 case "${1:-}" in
-  "") version="0.1.0" app="dist/Jibar.app"
+  "") version="$(git describe --tags --abbrev=0 2>/dev/null | sed s/^v// || true)" app="dist/Jibar.app" release="false"
+      version="${version:-0.0.0}"
       identity=$(security find-identity -v -p codesigning | awk '/^ *[0-9]+\)/ { print $2; exit }') ;;
-  --release) version="${2:?version missing}" app="dist/release/Jibar.app" identity="-"
+  --release) version="${2:?version missing}" app="dist/release/Jibar.app" identity="-" release="true"
       build+=(--arch arm64 --arch x86_64) ;;
   *) echo "usage: scripts/build-app.sh [--release <version>]" >&2; exit 2 ;;
 esac
@@ -31,6 +32,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$version</string>
 <key>CFBundleDevelopmentRegion</key><string>ko</string>
 <key>NSHumanReadableCopyright</key><string>Unofficial app. Not affiliated with Atlassian.</string>
+<key>JibarRelease</key><$release/>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 </dict></plist>
 PLIST

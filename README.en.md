@@ -18,9 +18,9 @@ Comments and replies appear in bubbles, with your own comments in blue.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/comments-dark.png"><img src="assets/comments-light.png" alt="Comments and replies in bubbles" width="620"></picture>
 
-The menu bar window has Notifications and My work tabs.
+The menu bar window groups unread notifications into cards by ticket and has Notifications and My work tabs.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/menu-dark.png"><img src="assets/menu-light.png" alt="Menu bar window with two unread notifications and two tabs" width="406"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/menu-dark.png"><img src="assets/menu-light.png" alt="Menu bar window with notification cards grouped by ticket and two tabs" width="406"></picture>
 
 ## Installation
 
@@ -82,9 +82,9 @@ When the search bar is empty, it shows recently viewed tickets. Ticket numbers a
 
 When you open the search bar, up to three tickets you are working on appear at the top. Without choosing a folder, you see tickets assigned to you with an in-progress status in Jira under **My work in progress** (진행 중인 내 작업). If you choose a folder containing Git repositories in the Search bar (서치바) tab in settings, tickets from **Branches in progress** (작업 중인 브랜치) appear instead. If none are found, **My work in progress** (진행 중인 내 작업) appears. The app looks for ticket numbers in branch names such as `feature/ABC-123-login`, then in commit messages made on this Mac on that branch in the last 30 days if the name has none. It ignores merges and pulls and uses project keys from the Jira site you are signed in to. The app reads repositories up to three levels below the selected folder and their worktrees, showing branches committed to or switched to in the last 30 days, most recent first. It only reads files and sends neither branch names nor commit messages, asking Jira only for the ticket numbers it finds. The search bar shows up to eight current and recently viewed tickets combined.
 
-Click the dinosaur in the menu bar to view unread notifications. Select a notification or click **Open window** (창 열기) to open the main window. Closing the window leaves the app in the menu bar. To quit, choose **Quit** (종료) from the menu.
+Click the dinosaur in the menu bar to view unread notifications grouped into cards by ticket. Click the ticket title at the top of a card to open the ticket in the app window and mark all notifications on the card as read. Click a notification line to mark only that notification as read. You can also click **Open Jibar** (Jibar 열기) to open the app window. Closing the window leaves the app in the menu bar. To quit, choose **Quit Jibar** (Jibar 종료) from the ⋯ menu.
 
-The left sidebar and menu bar window have Notifications (알림) and My work (내 작업) tabs. My work shows up to 100 of the most recently updated, unfinished issues assigned to you, grouped by status. Select an item in the menu bar to open it in the app window.
+The left sidebar and menu bar window have Notifications (알림) and My work (내 작업) tabs. Notifications are grouped into cards by ticket. My work shows up to 100 of the most recently updated, unfinished issues assigned to you, grouped by status. Status cards also show days remaining or overdue. Select an item to open it in the app window.
 
 Read notifications appear dimmed. The Dock icon also shows the number of unread notifications.
 
@@ -94,7 +94,7 @@ Select a notification in the main window to open its issue and comments. You can
 
 Profile pictures appear next to names in notifications, comments, assignee and reporter fields, and people selection lists. If no picture is available, the first letter of the name appears. Pictures are fetched from public Atlassian and Gravatar URLs without an API token.
 
-In the issue details on the right, you can change the status, assignee, reporter, priority, start date, due date, components, fix versions, and labels. Selections are saved to Jira immediately. Dates require you to click **Save** (저장). You cannot change fields without permission. In a narrow window, use the details button in the toolbar to switch between the issue body and details. Status transitions that require additional input must be completed in a browser.
+In the issue details on the right, you can change the status, assignee, reporter, priority, start date, due date, components, fix versions, and labels. Values shown as gray buttons can be changed. Use the + button to add or remove components, labels, and fix versions. Selections are saved to Jira immediately. Dates require you to click **Save** (저장). You cannot change fields without permission. Details show days remaining until the due date and a progress bar from the start date to the due date. Completed issues do not show days remaining. In a narrow window, use the details button in the toolbar to switch between the issue body and details. Status transitions that require additional input must be completed in a browser.
 
 Comments appear in bubbles, with your own comments in blue. A date separator appears when the date changes. Replies appear indented below the original comment. Hover over a comment and click **Reply** (답글) next to the name to reply. If Jira does not accept it as a reply, it is posted as a new comment and the app notifies you. To mention someone in a comment, type @ followed by their name and select them from the list. An @name not selected from the list is plain text. A name inserted as a mention appears in the accent color in the text field. Editing the name turns it into plain text.
 
@@ -124,11 +124,11 @@ Use `⌘+`, `⌘-`, and `⌘0` to adjust the size of text and the issue body. Th
 - `⌘↩`: Send a comment
 - `⇧⌘C`: Copy the link to the open ticket. The link button in the toolbar does the same thing.
 
-Open settings with `⌘,` or the gear in the menu bar window. Settings has General (일반), Notifications (알림), and Search bar (서치바) tabs. In the Notifications tab, you can turn banners and sounds on or off, check macOS notification permissions, and send a test notification. You can also change the text size and sign-in information. You can set the app to launch automatically when you sign in to your Mac. This is off by default. When launched automatically, the app appears only in the menu bar, without a window. In the General (일반) tab, you can choose the theme: System setting (시스템 설정), Light (라이트), or Dark (다크). The default is System setting (시스템 설정).
+Open settings with `⌘,` or the gear in the menu bar window. Settings has General (일반), Appearance (화면), Notifications (알림), and Search bar (서치바) tabs. In Appearance (화면), you can change the text size and choose the theme: System setting (시스템 설정), Light (라이트), or Dark (다크). The default is System setting (시스템 설정). You can also show unread notifications in the menu bar as a number or dot, or hide the indicator. The Dock icon still shows the unread count. In the Notifications (알림) tab, you can turn banners and sounds on or off, check macOS notification permissions, and send a test notification. You can also change your sign-in information. You can set the app to launch automatically when you sign in to your Mac. This is off by default. When launched automatically, the app appears only in the menu bar, without a window.
 
 Under **Notifications to receive as banners** (배너로 받을 알림) in the Notifications tab, you can individually turn notifications on or off for mentions, comments, assignments, status and content changes, emoji reactions, and other events. You can also turn off notifications for issues you only watch. Mentions still produce notifications in that case. Notifications you turn off still appear in the list. If the app cannot read the notification inbox and shows recently updated issues instead, it cannot determine notification types and does not filter them.
 
-If you allow system notifications, you can receive new notifications as banners. If notifications for the app are turned off in macOS, a message appears above the list. Click **Open settings** (설정 열기) to open System Settings.
+If you allow system notifications, you can receive new notifications as banners. Under **Banner style** (배너 형식) in the Notifications (알림) tab, use the preview to choose Detailed (자세히), Brief (간단히), or Hide content (내용 숨김). Brief omits comment content, and Hide content only says there is a new notification. The default is Detailed. Under **Refresh interval** (새로고침 주기), choose 1, 5, or 10 minutes. The default is 1 minute. Banners arrive when the app refreshes. When you open the app or menu bar window, the list refreshes immediately if it was last read more than a minute ago. If notifications for the app are turned off in macOS, a message appears above the list. Click **Open settings** (설정 열기) to open System Settings.
 
 ## Tests and demo
 

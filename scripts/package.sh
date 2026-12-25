@@ -8,6 +8,10 @@ version="${1:-}"
 out="dist/release"
 mkdir -p "$out"
 scripts/build-app.sh --release "$version" >&2
+# Only 1 says that it looked and found none. In the C locale, or bytes before a path can hide it.
+named=0
+LC_ALL=C grep -rqaF -e /Users/ -e "$HOME" -e "$PWD" "$out/Jibar.app" || named=$?
+[[ $named == 1 ]] || { echo "the app names a folder of this Mac, or could not be searched" >&2; exit 1; }
 zip="$out/Jibar-$version.zip"
 rm -f "$zip"
 ditto -c -k --norsrc --keepParent "$out/Jibar.app" "$zip"

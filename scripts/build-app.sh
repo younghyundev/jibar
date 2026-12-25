@@ -18,6 +18,8 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp "$("${build[@]}" --show-bin-path)/JiraApp" "$app/Contents/MacOS/JiraApp"
+# Debug symbols name the folders of the Mac it was built on, its user's name among them.
+if [[ "$release" == true ]]; then strip -S -x "$app/Contents/MacOS/JiraApp"; fi
 # The identifier stays that of the app's first name: the Keychain item, settings and permissions hang on it.
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

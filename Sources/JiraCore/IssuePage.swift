@@ -80,8 +80,7 @@ public enum IssuePage {
         <!doctype html><html lang="ko"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <h1 class="title">\(HTML.escape(issue.summary))</h1>
-        <section class="description">\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)웹에서 본문 수정</a></section>
+        <section class="description"><h1 class="title">\(HTML.escape(issue.summary))</h1>\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)웹에서 본문 수정</a></section>
         <div class="part"><h2>댓글 <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty\">댓글이 없습니다.</p>" : list)
         </body></html>
         """
@@ -111,6 +110,45 @@ public enum IssuePage {
       clean(parsed);
       place.replaceChildren(...parsed.childNodes);
     });
+    const description = document.querySelector('.description > .raw');
+    if (description) {
+      const isBlank = (node) => node.nodeType === 3 ? !node.data.trim() : ['BR', 'HR'].includes(node.nodeName) || node.nodeName === 'P' && !node.textContent.trim() && !node.querySelector('img');
+      const highest = [...description.children].map((node) => node.nodeName).filter((name) => /^H[1-6]$/.test(name)).sort()[0];
+      const parts = [[null, []]];
+      for (const node of [...description.childNodes]) node.nodeName === highest ? parts.push([node, []]) : parts.at(-1)[1].push(node);
+      description.replaceChildren(...parts.flatMap(([title, inner]) => {
+        while (inner.length && isBlank(inner[0])) inner.shift();
+        while (inner.length && isBlank(inner.at(-1))) inner.pop();
+        if (!title && !inner.length) return [];
+        const section = document.createElement('div'), box = document.createElement('div');
+        section.className = 'sec'; box.className = 'in'; box.append(...inner);
+        section.append(...(title ? [title] : []), ...(inner.length ? [box] : []));
+        return [section];
+      }));
+      // Bare text counts as a neighbour for the styles only inside an element.
+      for (const node of description.querySelectorAll('.in')) for (const text of [...node.childNodes]) if (text.nodeType === 3 && !isBlank(text)) {
+        const span = document.createElement('span');
+        text.before(span); span.append(text);
+      }
+      const solid = (node) => [...node.childNodes].filter((child) => !isBlank(child));
+      const isLink = (node) => {
+        const [first, ...rest] = solid(node);
+        if (!first || first.nodeType === 3) return false;
+        // A linked issue has its status beside the link.
+        return first.nodeName === 'A' ? rest.every((other) => node.nodeName === 'SPAN' && other.nodeName === 'SPAN') : !rest.length && isLink(first);
+      };
+      for (const list of description.querySelectorAll('.in > ul')) if ([...list.children].every(isLink)) { list.className = 'links'; list.setAttribute('role', 'list'); }
+      for (const table of description.querySelectorAll('.in table')) {
+        const around = table.parentElement, isAlone = around.nodeName === 'DIV' && !around.className && solid(around).length === 1;
+        const place = isAlone ? around : document.createElement('div');
+        if (!isAlone) { table.before(place); place.append(table); }
+        place.className = 'table';
+      }
+      if (!description.childElementCount && !document.querySelector('.description > .empty')) {
+        const note = document.createElement('p');
+        note.className = 'empty'; note.textContent = '설명이 없습니다.'; description.append(note);
+      }
+    }
     if (focus) document.getElementById('comment-' + focus)?.scrollIntoView({ block: 'center' });
     """
 
@@ -154,14 +192,14 @@ public enum IssuePage {
     private static let moreIcon = icon("<path d=\"M3.5 8h.01M8 8h.01M12.5 8h.01\" stroke-width=\"2.4\"/>")
     private static let editIcon = icon("<path d=\"m3 13 .6-2.8L10.8 3l2.2 2.2-7.2 7.2L3 13Z\"/>")
 
-    /// The formats and colors of Jira's issue page, with the values of Atlassian's design tokens, set a little closer. Comments are bubbles.
+    /// The formats and colors of Jira's issue page, with the values of Atlassian's design tokens, set a little closer. The description's sections are boxes, as in the system's settings; comments are bubbles.
     private static let css = """
     :root { color-scheme: light dark; --text: #292a2e; --subtle: #505258; --subtlest: #6b6e76; --link: #1868db; --surface: #ffffff;
-      --border: #0b120e24; --grid: #dddee1; --head: #f0f1f2; --neutral: #0515240f; --input: #8c8f97; --brand: #1868db; --on-brand: #ffffff; --bubble: #f0f1f2; --my-bubble: #e0ecfc;
+      --border: #0b120e24; --grid: #dddee1; --head: #f0f1f2; --neutral: #0515240f; --input: #8c8f97; --brand: #1868db; --on-brand: #ffffff; --bubble: #f0f1f2; --my-bubble: #e0ecfc; --page: #f4f4f6; --cell: #ffffff; --edge: 0 0 0 0.5px #0000001a, 0 1px 2px #0000000a;
       --s-neutral: #dddee1; --s-blue: #cfe1fd; --s-green: #baf3db; --s-yellow: #f5e989; --s-red: #ffd5d2; --s-purple: #eed7fc;
       --p-info: #e9f2fe; --p-note: #f8eefe; --p-success: #efffd6; --p-warning: #fff5db; --p-error: #ffeceb; }
     @media (prefers-color-scheme: dark) { :root { --text: #cecfd2; --subtle: #a9abaf; --subtlest: #96999e; --link: #669df1; --surface: #1f1f21;
-      --border: #e3e4f21f; --grid: #4b4d51; --head: #303134; --neutral: #ceced912; --input: #7e8188; --brand: #669df1; --on-brand: #1f1f21; --bubble: #2b2c2f; --my-bubble: #21324d;
+      --border: #e3e4f21f; --grid: #4b4d51; --head: #303134; --neutral: #ceced912; --input: #7e8188; --brand: #669df1; --on-brand: #1f1f21; --bubble: #2b2c2f; --my-bubble: #21324d; --page: #18181a; --cell: #262628; --edge: 0 0 0 0.5px #ffffff1a;
       --s-neutral: #4b4d51; --s-blue: #123263; --s-green: #164b35; --s-yellow: #533f04; --s-red: #5d1f1a; --s-purple: #48245d;
       --p-info: #1c2b42; --p-note: #35243f; --p-success: #28311b; --p-warning: #3a2c1f; --p-error: #42221f; } }
 
@@ -169,14 +207,15 @@ public enum IssuePage {
     @media (prefers-contrast: more) {
         :root { --text: #000000; --subtle: #292a2e; --subtlest: #3b3d42; --link: #123263; --border: #505258; --grid: #505258; }
     }
-    @media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root { --text: #ffffff; --subtle: #e2e3e4; --subtlest: #cecfd2; --link: #cfe1fd; --border: #a9abaf; --grid: #a9abaf; } }    body { font: 14px/22px ui-sans-serif, -apple-system, sans-serif; color: var(--text); background: var(--surface); margin: 0; padding: 20px 24px 32px; overflow-wrap: anywhere; word-break: keep-all; }
+    @media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root { --text: #ffffff; --subtle: #e2e3e4; --subtlest: #cecfd2; --link: #cfe1fd; --border: #a9abaf; --grid: #a9abaf; } }
+    @media (prefers-contrast: more) { :root { --edge: 0 0 0 1px var(--border); } }
+    body { font: 14px/22px ui-sans-serif, -apple-system, sans-serif; color: var(--text); background: var(--surface); margin: 0; padding: 20px 24px 32px; overflow-wrap: anywhere; word-break: keep-all; }
     a, a:visited { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
     strong, b { font-weight: 600; }
     p, ul, ol, blockquote, pre, .tasks, .panel, .decision, details, .files, .columns { margin: 8px 0 0; }
     h1, h2, h3, h4, h5, h6 { font-weight: 600; margin: 18px 0 0; } h3 + *, h4 + * { margin-top: 8px; }
     h1 { font-size: 24px; line-height: 28px; margin-top: 24px; } h2 { font-size: 20px; line-height: 24px; margin-top: 21px; }
     h3 { font-size: 16px; line-height: 20px; } h4 { font-size: 14px; line-height: 20px; } h5, h6 { font-size: 12px; line-height: 16px; }
-    .description h1, .description h2, .description h3 { margin-top: 28px; }
     .body > :first-child, li > :first-child, th > :first-child, td > :first-child, blockquote > :first-child, .panel > div > :first-child,
     details > div > :first-child, .columns > div > :first-child, .decision > div > :first-child { margin-top: 0; }
     ul, ol { padding-left: 24px; } li + li, li > ul, li > ol, li > p + ul, li > p + ol { margin-top: 4px; }
@@ -214,7 +253,25 @@ public enum IssuePage {
     .empty, time { color: var(--subtlest); }
     .title { font-size: 22px; line-height: 30px; margin: 0 0 12px; text-wrap: pretty; }
     a.edit { display: flex; width: fit-content; align-items: center; gap: 4px; margin-top: 16px; font-size: 12px; line-height: 16px; color: var(--subtlest); clear: both; } .edit .glyph { width: 14px; height: 14px; }
-    .part { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
+    .description { margin: -20px -24px 0; padding: 20px 24px; background: var(--page); line-height: 23px; text-wrap: pretty; } .description > .title { margin-bottom: 20px; text-wrap: balance; }
+    .sec + .sec { margin-top: 20px; } .sec > :is(h1, h2, h3, h4, h5, h6) { margin: 0 12px 6px; font-size: 13px; line-height: 20px; text-wrap: balance; }
+    .in { display: flow-root; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; padding: 12px 14px; } .in > :first-child { margin-top: 0; }
+    .in :is(h1, h2, h3, h4, h5, h6) { font-size: 14px; line-height: 20px; margin-top: 20px; } .in :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+    .in ul { padding-left: 18px; } .in ol { padding-left: 26px; } .in ol ol ol { padding-left: 34px; } .in li + li, .in li > :is(ul, ol), .in li > p + :is(ul, ol) { margin-top: 6px; } .in ul ul { list-style: disc; } .in ul ul ul { list-style: "–  "; } .in li::marker { color: var(--subtlest); }
+    .in .task { gap: 10px; } .in .task + .task { margin-top: 8px; } .in .box { width: 16px; height: 16px; margin-top: 3px; border-radius: 5px; } .in .done .box::after { left: 5px; top: 2px; } .in .done > div { color: var(--subtlest); }
+    .in :is(.panel, .decision, pre) { border-radius: 8px; } .in .card .status { margin-left: 8px; }
+    /* As wide as the words need, and not cut up beside a long text; the rest scrolls. */
+    .in table:not(:has(col[style])) { table-layout: auto; overflow-wrap: break-word; } .in table:not(:has(col[style])) :is(th, td) { min-width: 84px; } .in table a { overflow-wrap: anywhere; }
+    .in .table table { display: table; margin-top: 0; }
+    /* The line is above a row: cells that span rows have none left at the end. */
+    .in :is(th, td), .in .numbered tr::before { border: 0; border-top: 1px solid var(--border); background: none; }
+    .in :nth-child(1 of thead, tbody, tfoot) > tr:first-child > :is(th, td), .in .numbered :nth-child(1 of thead, tbody, tfoot) > tr:first-child::before { border-top: 0; }
+    .in table:not(.numbered, :has([rowspan])) :is(th, td):first-child:not([style]) { padding-left: 0; } .in th { font-weight: 500; }
+    .in :nth-child(1 of thead, tbody, tfoot) > tr:first-child:not(:has(> td)) > th:not([style]) { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--subtlest); }
+    /* A box of one kind has a line for each. */
+    .in:has(> :is(.tasks, .links, .table):only-child) { padding: 0 0 0 14px; overflow: hidden; } .in > .table:only-child > table:not(:has([rowspan])) :is(th, td):last-child { padding-right: 14px; } .in > .links:only-child { list-style: none; padding: 0; }
+    .in > .tasks:only-child .task, .in > .links:only-child > li { margin: 0; padding: 9px 14px 9px 0; border-top: 1px solid var(--border); } .in > .tasks:only-child .tasks { margin: 0 0 0 26px; } .in > :only-child > :is(.task, li):first-child { border-top: 0; }
+    .part { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 20px; }
     .part h2 { font-size: 15px; line-height: 20px; margin: 0; flex: none; } .part span { font-weight: 400; color: var(--subtlest); } .part a { font-size: 12px; }
     h3.day { margin: 20px 0 0; font-size: 12px; line-height: 16px; font-weight: 400; text-align: center; color: var(--subtlest); }
     .thread { margin-top: 16px; } .thread > .empty { margin: 0; } .replies { margin: 12px 0 0 38px; } .comment + .comment { margin-top: 12px; }

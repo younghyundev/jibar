@@ -20,10 +20,33 @@ struct DocumentWriter {
     }
 
     /// Nil when the document has something this can't show, or its files can't be told apart.
-    mutating func write(_ document: [String: Any]) -> String? {
+    mutating func write(_ document: [String: Any], inSections: Bool = false) -> String? {
         filesUsed = 0
-        guard let html = try? children(document, 0), filesUsed == attachments.count else { return nil }
+        guard let html = try? inSections ? sections(document) : children(document, 0), filesUsed == attachments.count else { return nil }
         return html
+    }
+
+    /// Each heading of the document's highest level and what follows it. `IssuePage.fillScript` does the same with Jira's own HTML.
+    private mutating func sections(_ document: Node) throws -> String {
+        func level(_ node: Node) -> Int? { node["type"] as? String == "heading" ? Self.headingLevel(node) : nil }
+        let nodes = document["content"] as? [Node] ?? [], highest = nodes.compactMap(level).min()
+        var parts: [(title: Node?, content: [Node])] = [(nil, [])]
+        for node in nodes {
+            if let highest, level(node) == highest { parts.append((node, [])) } else { parts[parts.count - 1].content.append(node) }
+        }
+        var html = ""
+        for part in parts {
+            let title = try part.title.map { try write($0, 1) } ?? ""
+            let inner = try part.content.trimmingBlank().map { try write($0, 1) }.joined()
+            if title.isEmpty, inner.isEmpty { continue }
+            html += "<div class=\"sec\">\(title)\(inner.isEmpty ? "" : "<div class=\"in\">\(inner)</div>")</div>"
+        }
+        return html
+    }
+
+    private static func headingLevel(_ node: Node) -> Int {
+        let level = ((node["attrs"] as? Node)?["level"] as? NSNumber)?.doubleValue ?? 3
+        return Int(min(max(level, 1), 6))
     }
 
     private mutating func children(_ node: Node, _ depth: Int) throws -> String {
@@ -60,9 +83,9 @@ struct DocumentWriter {
             let inner = try children(node, depth)
             return "<p\(Self.layout(node))>\(inner.isEmpty ? "<br>" : inner)</p>"
         case "heading":
-            let level = Int(min(max(number("level") ?? 3, 1), 6))
+            let level = Self.headingLevel(node)
             return "<h\(level)\(Self.layout(node))>\(try children(node, depth))</h\(level)>"
-        case "bulletList": return "<ul>\(try children(node, depth))</ul>"
+        case "bulletList": return "<ul\(Self.isLinks(node) ? " class=\"links\" role=\"list\"" : "")>\(try children(node, depth))</ul>"
         case "orderedList": return "<ol start=\"\(Int(exactly: number("order") ?? 1) ?? 1)\">\(try children(node, depth))</ol>"
         case "listItem": return "<li>\(try children(node, depth))</li>"
         case "taskList": return "<div class=\"tasks\">\(try children(node, depth))</div>"
@@ -205,9 +228,31 @@ struct DocumentWriter {
         return "<colgroup>\(first)\(widths.map { "<col style=\"width:\(($0 / total * 1000).rounded() / 10)%\">" }.joined())</colgroup>"
     }
 
+    /// Every item is a link and nothing else.
+    private static func isLinks(_ list: Node) -> Bool {
+        (list["content"] as? [Node] ?? []).allSatisfy { item in
+            guard let blocks = item["content"] as? [Node], blocks.count == 1, blocks[0]["type"] as? String == "paragraph" else { return false }
+            let words = (blocks[0]["content"] as? [Node] ?? []).filter { $0["type"] as? String != "text" || !($0["text"] as? String ?? "").allSatisfy(\.isWhitespace) }
+            guard words.count == 1 else { return false }
+            return words[0]["type"] as? String == "inlineCard" || (words[0]["marks"] as? [Node] ?? []).contains { $0["type"] as? String == "link" }
+        }
+    }
+
     private static func day(_ date: Date) -> String {
         var style = Date.FormatStyle(date: .long, time: .omitted, locale: Locale(identifier: "ko_KR"))
         style.timeZone = .gmt
         return date.formatted(style)
+    }
+}
+
+private extension [[String: Any]] {
+    /// Without the empty lines and rules people leave at the ends.
+    func trimmingBlank() -> Self {
+        func isBlank(_ node: [String: Any]) -> Bool {
+            node["type"] as? String == "rule" || node["type"] as? String == "paragraph" && (node["content"] as? [[String: Any]] ?? []).allSatisfy {
+                $0["type"] as? String == "hardBreak" || $0["type"] as? String == "text" && ($0["text"] as? String ?? "").allSatisfy(\.isWhitespace)
+            }
+        }
+        return Self(drop(while: isBlank).reversed().drop(while: isBlank).reversed())
     }
 }

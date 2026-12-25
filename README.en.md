@@ -8,6 +8,20 @@ Jibar is a macOS app that lets you open a search bar with a keyboard shortcut, f
 
 Unofficial app. Not affiliated with Atlassian.
 
+## Screenshots
+
+The main window shows notifications on the left, the issue body in the center, and details on the right.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/main-dark.png"><img src="assets/main-light.png" alt="Main window showing notifications, an issue, and its details" width="820"></picture>
+
+Comments and replies appear in bubbles, with your own comments in blue.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/comments-dark.png"><img src="assets/comments-light.png" alt="Comments and replies in bubbles" width="620"></picture>
+
+The menu bar window has Notifications and My work tabs.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/menu-dark.png"><img src="assets/menu-light.png" alt="Menu bar window with two unread notifications and two tabs" width="406"></picture>
+
 ## Installation
 
 Jibar requires macOS 15 or later and supports Apple silicon and Intel Macs.
@@ -94,7 +108,7 @@ Use the back and forward buttons in the toolbar or `⌘[` and `⌘]` to navigate
 
 You cannot edit the issue body in the app. Click **Edit body on web** (웹에서 본문 수정) below it to open a browser.
 
-The app reads the original Jira document and displays the issue body similarly to the web view. If it contains elements the app cannot render, the app displays the HTML provided by Jira. It does not display profile pictures in mentions or titles of external links. Images from other sites are shown as links instead of being loaded.
+The app reads the original Jira document and displays the issue body similarly to the web view. If it contains elements the app cannot render, the app displays the HTML provided by Jira. It does not display profile pictures in mentions or titles of external links. Images from other sites are shown as links instead of being loaded. The issue body is displayed in separate boxes by heading. The body in Jira remains unchanged.
 
 Use `⌘+`, `⌘-`, and `⌘0` to adjust the size of text and the issue body. The size persists when you reopen the app. The window can be reduced to approximately 560 x 410.
 
@@ -110,7 +124,7 @@ Use `⌘+`, `⌘-`, and `⌘0` to adjust the size of text and the issue body. Th
 - `⌘↩`: Send a comment
 - `⇧⌘C`: Copy the link to the open ticket. The link button in the toolbar does the same thing.
 
-Open settings with `⌘,` or the gear in the menu bar window. Settings has General (일반), Notifications (알림), and Search bar (서치바) tabs. In the Notifications tab, you can turn banners and sounds on or off, check macOS notification permissions, and send a test notification. You can also change the text size and sign-in information. You can set the app to launch automatically when you sign in to your Mac. This is off by default. When launched automatically, the app appears only in the menu bar, without a window.
+Open settings with `⌘,` or the gear in the menu bar window. Settings has General (일반), Notifications (알림), and Search bar (서치바) tabs. In the Notifications tab, you can turn banners and sounds on or off, check macOS notification permissions, and send a test notification. You can also change the text size and sign-in information. You can set the app to launch automatically when you sign in to your Mac. This is off by default. When launched automatically, the app appears only in the menu bar, without a window. In the General (일반) tab, you can choose the theme: System setting (시스템 설정), Light (라이트), or Dark (다크). The default is System setting (시스템 설정).
 
 Under **Notifications to receive as banners** (배너로 받을 알림) in the Notifications tab, you can individually turn notifications on or off for mentions, comments, assignments, status and content changes, emoji reactions, and other events. You can also turn off notifications for issues you only watch. Mentions still produce notifications in that case. Notifications you turn off still appear in the list. If the app cannot read the notification inbox and shows recently updated issues instead, it cannot determine notification types and does not filter them.
 

@@ -58,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     let session = Session()
     private var menuBar: MenuBar?
 
+    /// Before the first window shows.
+    func applicationWillFinishLaunching(_ notification: Notification) { Theme.chosen.apply() }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         NSWorkspace.shared.notificationCenter.addObserver(

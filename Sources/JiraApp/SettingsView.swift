@@ -36,6 +36,7 @@ private extension View {
 struct GeneralSettings: View {
     let session: Session
     @AppStorage(Zoom.key) private var zoom = 1.0
+    @AppStorage(Theme.key) private var theme = Theme.system
     @State private var showsLogin = false
     @State private var loginItem = LoginItem.status
     @State private var startError: String?
@@ -50,6 +51,10 @@ struct GeneralSettings: View {
                 if let startError { Text(startError).font(.callout).foregroundStyle(.red) }
             }
             Section("화면") {
+                Picker("테마", selection: $theme) {
+                    ForEach(Theme.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                .onChange(of: theme) { theme.apply() }
                 Picker("글자 크기", selection: $zoom) {
                     ForEach(Zoom.steps, id: \.self) { Text($0, format: .percent.precision(.fractionLength(0))).tag($0) }
                 }

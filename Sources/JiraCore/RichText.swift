@@ -11,12 +11,12 @@ public struct RichText: Equatable, Sendable {
 
     /// `document` is Atlassian Document Format; `rendered` is Jira's HTML of the same text. The HTML is what
     /// knows the attachments' addresses and the linked issues' titles, and stands in for a document with
-    /// parts we can't show.
-    static func make(document: Any?, rendered: String?, site: Site) -> RichText {
+    /// parts we can't show. `inSections` is for a description.
+    static func make(document: Any?, rendered: String?, site: Site, inSections: Bool = false) -> RichText {
         let rendered = rendered ?? ""
         guard let document = document as? [String: Any] else { return .jira(rendered) }
         var writer = DocumentWriter(site: site, attachments: Attachment.list(in: rendered), cards: IssueCard.map(in: rendered, site: site))
-        return writer.write(document).map { RichText(html: $0, isBuilt: true) } ?? .jira(rendered)
+        return writer.write(document, inSections: inSections).map { RichText(html: $0, isBuilt: true) } ?? .jira(rendered)
     }
 }
 

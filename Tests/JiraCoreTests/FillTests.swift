@@ -11,10 +11,10 @@ import WebKit
     }
 
     /// What `expression` gives on the filled page.
-    private func evaluate(_ expression: String, bodies: [String]) async throws -> String? {
+    private func evaluate(_ expression: String, bodies: [String], description: String = "<p>설명</p>") async throws -> String? {
         let comments = bodies.enumerated().map { Comment(id: "\($0.offset)", author: "작성자\($0.offset)", created: nil, edited: false, body: .jira($0.element)) }
         let issue = Issue(key: "AB-1", summary: "", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil,
-                          reporter: nil, updated: nil, description: .jira("<p>설명</p>"))
+                          reporter: nil, updated: nil, description: .jira(description))
         let page = IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: comments.count), focus: nil, site: site)
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -33,8 +33,21 @@ import WebKit
 
     @Test func aBodyCantLookLikeTheApp() async throws {
         let forged = "<article class=\"comment focus\" id=\"comment-9\" style=\"position:fixed\"><header><b>대표</b></header>글</article>"
-        #expect(try await evaluate("document.querySelectorAll('.comment').length + ':' + document.querySelectorAll('[style], .body [id], .body [class], .body header').length",
+        #expect(try await evaluate("document.querySelectorAll('.comment').length + ':' + document.querySelectorAll('[style], .body [id], .body [class]:not(.sec, .in), .body header').length",
                                    bodies: [forged]) == "1:0")
+    }
+
+    @Test func jirasOwnHTMLHasBoxesToo() async throws {
+        let html = "<p> </p>앞 <b>글</b><p></p>\n<h2><a name=\"a\"></a>가</h2>\n<p>1</p><hr>글<h3>작은</h3><p>2</p><hr>\n<h2>나</h2><p><img src=\"/images/a.png\"></p>"
+        #expect(try await evaluate("document.querySelector('.description > .body').innerHTML", bodies: ["<h2>댓글</h2><p>글</p>"], description: html)
+            == "<div class=\"sec\"><div class=\"in\"><span>앞 </span><b>글</b></div></div><div class=\"sec\"><h2><a></a>가</h2><div class=\"in\"><p>1</p><hr><span>글</span><h3>작은</h3><p>2</p></div></div><div class=\"sec\"><h2>나</h2><div class=\"in\"><p><img src=\"jira-image://example.atlassian.net/images/a.png\"></p></div></div>")
+        #expect(try await evaluate("document.querySelectorAll('.comment .sec').length + ':' + document.querySelectorAll('.description .sec').length", bodies: ["<h2>댓글</h2><p>글</p>"], description: "") == "0:0")
+        let lists = "<ul><li><a href=\"https://x.y\">가</a></li><li><p><a href=\"https://x.y\">나</a></p></li><li> <span class=\"jira-issue-macro\"><a href=\"/browse/AB-1\">다</a><span>완료</span></span></li></ul><ul><li>참고 <a href=\"https://x.y\">라</a></li></ul><ul><li><span>참고 <a href=\"https://x.y\">마</a></span></li></ul><ul><li><strong><a href=\"https://x.y\">바</a></strong></li></ul>"
+        #expect(try await evaluate("[...document.querySelectorAll('.description ul')].map(e => e.className).join('|')", bodies: [], description: lists) == "links|||links")
+        let tables = "<table><tr><td>1</td></tr></table><div class=\"table-wrap\"><table><tr><td>2</td></tr></table></div><blockquote><table></table></blockquote><div>글<table></table></div>"
+        #expect(try await evaluate("[...document.querySelectorAll('.description table')].map(e => e.parentElement.className + e.parentElement.innerText.trim()).join('|')", bodies: [], description: tables) == "table1|table2|table|table")
+        #expect(try await evaluate("document.querySelector('.description').innerText.trim()", bodies: [], description: "<p> </p>") == "설명이 없습니다.\n웹에서 본문 수정")
+        #expect(try await evaluate("document.querySelectorAll('.description .empty').length", bodies: [], description: "") == "1")
     }
 
     @Test func keepsWhatIssuesUse() async throws {

@@ -194,7 +194,7 @@ public struct JiraClient: Sendable {
                      priority: reply.fields.priority?.name, assignee: reply.fields.assignee?.displayName,
                      reporter: reply.fields.reporter?.displayName, updated: JiraDate.parse(reply.fields.updated),
                      description: .make(document: (object["fields"] as? [String: Any])?["description"],
-                                        rendered: reply.renderedFields?.description, site: site),
+                                        rendered: reply.renderedFields?.description, site: site, inSections: true),
                      details: Details(issue: object))
     }
 

@@ -3,9 +3,9 @@ import Testing
 @testable import JiraCore
 
 @Suite struct DocumentTests {
-    private func write(_ content: String, rendered: String = "") -> RichText {
+    private func write(_ content: String, rendered: String = "", inSections: Bool = false) -> RichText {
         let document = try! JSONSerialization.jsonObject(with: Data("{\"type\":\"doc\",\"content\":[\(content)]}".utf8))
-        return .make(document: document, rendered: rendered, site: site)
+        return .make(document: document, rendered: rendered, site: site, inSections: inSections)
     }
     private func p(_ inner: String) -> String { "{\"type\":\"paragraph\",\"content\":[\(inner)]}" }
     private func t(_ text: String, _ marks: String = "") -> String { "{\"type\":\"text\",\"text\":\"\(text)\",\"marks\":[\(marks)]}" }
@@ -18,6 +18,28 @@ import Testing
         #expect(html.contains("class=\"task done\"") && html.contains("class=\"task\"") && html.contains("aria-label=\"미완료\""))
         #expect(write(p("{\"type\":\"status\",\"attrs\":{\"text\":\"대기\",\"color\":\"yellow\"}}")).html == "<p><span class=\"status yellow\">대기</span></p>")
         #expect(write("{\"type\":\"panel\",\"attrs\":{\"panelType\":\"warning\"},\"content\":[\(p(t("주의")))]}").html.contains("class=\"panel warning\""))
+    }
+
+    @Test func aDescriptionHasABoxForEachHeading() {
+        func h(_ level: Int, _ text: String) -> String { "{\"type\":\"heading\",\"attrs\":{\"level\":\(level)},\"content\":[\(t(text))]}" }
+        func html(_ parts: String...) -> String { write(parts.joined(separator: ","), inSections: true).html }
+        let blank = p(""), space = p(t(" ")), rule = "{\"type\":\"rule\"}"
+        // What stands before the first heading, a smaller heading, blank lines at the ends and between.
+        #expect(html(p(t("앞")), h(2, "가"), blank, p(t("1")), blank, p(t("2")), h(3, "작은"), space, rule, h(2, "나"), rule, blank)
+            == "<div class=\"sec\"><div class=\"in\"><p>앞</p></div></div><div class=\"sec\"><h2>가</h2><div class=\"in\"><p>1</p><p><br></p><p>2</p><h3>작은</h3></div></div><div class=\"sec\"><h2>나</h2></div>")
+        #expect(html(blank, h(4, "가"), p(t("1"))) == "<div class=\"sec\"><h4>가</h4><div class=\"in\"><p>1</p></div></div>")
+        #expect(html(p(t("글", "{\"type\":\"strong\"}"))) == "<div class=\"sec\"><div class=\"in\"><p><strong>글</strong></p></div></div>")
+        #expect(html(p(t("1")), rule, p(t("2"))) == "<div class=\"sec\"><div class=\"in\"><p>1</p><hr><p>2</p></div></div>")
+        #expect(html(blank) == "")
+        // A comment has none.
+        #expect(write(h(2, "가")).html == "<h2>가</h2>")
+    }
+
+    @Test func aListOfOnlyLinksIsMarked() {
+        func list(_ items: String...) -> String { "{\"type\":\"bulletList\",\"content\":[\(items.map { "{\"type\":\"listItem\",\"content\":[\($0)]}" }.joined(separator: ","))]}" }
+        let link = t("설계서", "{\"type\":\"link\",\"attrs\":{\"href\":\"https://x.y\"}}"), card = "{\"type\":\"inlineCard\",\"attrs\":{\"url\":\"https://example.atlassian.net/browse/AB-1\"}}"
+        #expect(write(list(p(link), p("\(card),\(t(" "))"))).html.hasPrefix("<ul class=\"links\" role=\"list\">"))
+        #expect(write(list(p(link), p("\(t("참고 ")),\(card)"))).html.hasPrefix("<ul><li>"))
     }
 
     @Test func nestsMarks() {

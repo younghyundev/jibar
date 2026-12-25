@@ -162,6 +162,28 @@ import Testing
         #expect(typedSearches == 1)
     }
 
+    @Test func anotherLoginIsAskedAnew() async {
+        let quick = QuickSearch(model)
+        quick.text = "가"
+        await quick.search()
+        quick.choose(1)
+        #expect(quick.shown.count == 2)
+        transport.on("/rest/api/3/search/jql", #"{"issues":[{"key":"XY-9","fields":{"summary":"다른 계정"}}]}"#)
+        model.connect(client(transport, email: "x@y.z"))
+        #expect(quick.shown.isEmpty && quick.isWaiting && quick.text == "가")
+        #expect(await quick.chosen()?.key == "XY-9" && quick.shown.map(\.key) == ["XY-9"])
+        // The login changes while Jira is asked: neither that answer nor its failure is shown.
+        let model = model, transport = transport, asked = Asked()
+        transport.on("/rest/api/3/search/jql") { request in
+            guard asked.next() == 1 else { return (200, #"{"issues":[{"key":"XY-8","fields":{"summary":"새 계정"}}]}"#) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { model.connect(client(transport, email: "n@e.w")) } }
+            return (503, "")
+        }
+        quick.text = "나"
+        await quick.search()
+        #expect(quick.shown.map(\.key) == ["XY-8"] && quick.error == nil && !quick.isWaiting)
+    }
+
     @Test func aLateAnswerToTheSameWordsChangesNothing() async {
         let quick = QuickSearch(model), gate = DispatchSemaphore(value: 0), asked = Asked()
         transport.on("/rest/api/3/search/jql") {

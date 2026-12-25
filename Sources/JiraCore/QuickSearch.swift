@@ -24,16 +24,27 @@ public final class QuickSearch {
     /// Where the repositories are whose branches are shown.
     private let folder: () -> URL?
 
-    public init(_ model: AppModel, folder: @escaping () -> URL? = { nil }) { self.model = model; self.folder = folder; recents = model.recents }
+    public init(_ model: AppModel, folder: @escaping () -> URL? = { nil }) { self.model = model; self.folder = folder; recents = model.recents; account = model.client?.account; startFolder = folder() }
 
-    /// What was found, or while nothing is typed the issues of the branches and then the recent ones.
+    /// What was found, or while nothing is typed what is being worked on and then the recent ones.
     public var shown: [Hit] {
+        // Another login came while it was open: none of this is about that one.
+        guard !isOutdated else { return [] }
         guard isEmpty else { return hits }
-        let keys = Set(branches.map(\.key))
-        return Array((branches.map { Hit(key: $0.key, summary: $0.summary ?? $0.branch.name, type: nil, status: "", statusCategory: nil, updated: nil) }
-            + recents.filter { !keys.contains($0.key) }).prefix(Self.limit))
+        let keys = Set(current.map(\.key))
+        return Array((current + recents.filter { !keys.contains($0.key) }).prefix(Self.limit))
     }
-    /// The first of `shown`, while nothing is typed.
+    /// The first of `shown`, while nothing is typed: the issues of the branches, or without any my own that are under way.
+    public var current: [Hit] {
+        branches.isEmpty ? mine : branches.map { Hit(key: $0.key, summary: $0.summary ?? $0.branch.name, type: nil, status: "", statusCategory: nil, updated: nil) }
+    }
+    private var mine: [Hit] = []
+    /// Whose issues these are, and the folder that was looked in.
+    private var account: String?
+    @ObservationIgnored private var startFolder: URL?
+    private var isOutdated: Bool { account != model.client?.account }
+    /// What Jira said last, for whom and without a branch in which folder.
+    @ObservationIgnored private var underWay: (folder: URL?, account: String?, hits: [Hit]) = (nil, nil, [])
     public private(set) var branches: [BranchIssue] = []
     /// What the last look found, and what it is about.
     @ObservationIgnored private var found: (folder: URL, account: String?, issues: [BranchIssue]) = (URL(filePath: "/"), nil, [])
@@ -50,10 +61,16 @@ public final class QuickSearch {
     /// The issue that is open already is seldom the one wanted next.
     private var start: Int { isEmpty && shown.count > 1 && shown[0].key == model.open?.link.key ? 1 : 0 }
     public var isEmpty: Bool { text.allSatisfy(\.isWhitespace) }
-    public var isWaiting: Bool { !isEmpty && answered != text }
+    public var isWaiting: Bool { !isEmpty && (answered != text || isOutdated) }
     public var needsLogin: Bool { model.client == nil }
 
-    public func clear() { recents = model.recents; branches = known; isMoved = false; text = ""; hits = []; error = nil; place = start; answered = ""; running = nil; turn += 1; visit += 1 }
+    public func clear() { text = ""; visit += 1; forget() }
+
+    /// What was found goes, but not what was typed.
+    private func forget() { hits = []; error = nil; answered = ""; running = nil; turn += 1; startOver() }
+
+    /// The list to start with, as things are now.
+    private func startOver() { account = model.client?.account; startFolder = folder(); recents = model.recents; branches = known; mine = knownMine; isMoved = false; place = start }
 
     /// What the last look found, if it is still about the same. Issues Jira doesn't know make room for the next.
     private var known: [BranchIssue] {
@@ -61,20 +78,34 @@ public final class QuickSearch {
         return Array(found.issues.filter { !missing.contains($0.key) && ($0.isLikely || titles[$0.key] != nil) }.prefix(Self.branchLimit)).map(titled)
     }
 
+    private var knownMine: [Hit] { underWay.account == model.client?.account && underWay.folder == folder() ? underWay.hits : [] }
+
     private func titled(_ issue: BranchIssue) -> BranchIssue {
         BranchIssue(key: issue.key, branch: issue.branch, summary: titles[issue.key] ?? issue.summary, isLikely: issue.isLikely)
     }
 
-    /// Looks which branches were used last. What was found before stays until then, and when Jira can't be asked.
-    public func lookAtBranches() async {
-        guard let folder = folder(), let account = model.client?.account else { return }
+    /// Looks what is being worked on: by the branches used last, and without any by what Jira says is under way.
+    /// What was found before stays until then, and when Jira can't be asked.
+    public func lookAtWork() async {
+        guard let account = model.client?.account else { return }
+        if isOutdated || folder() != startFolder { clear() }
         looks += 1
-        let look = looks
+        let look = looks, folder = folder()
         func isCurrent() -> Bool { look == looks && account == model.client?.account && folder == self.folder() }
+        if let folder { await lookAtBranches(in: folder, for: account, while: isCurrent) }
+        guard isCurrent() else { return }
+        // Not asked for while there are branches, so it would be out of date once they are gone.
+        guard known.isEmpty else { return underWay = (nil, nil, []) }
+        guard let hits = try? await model.workUnderWay(limit: Self.branchLimit), isCurrent() else { return }
+        underWay = (folder, account, hits)
+        showCurrent()
+    }
+
+    private func lookAtBranches(in folder: URL, for account: String, while isCurrent: () -> Bool) async {
         guard let issues = try? await model.branchIssues(in: folder), isCurrent() else { return }
         if found.account != account { titles = [:]; missing = [] }
         found = (folder, account, issues)
-        showBranches()
+        showCurrent()
         var count = 0
         for issue in issues where count < Self.branchLimit {
             // Also those with a title, which may have been changed.
@@ -85,19 +116,20 @@ public final class QuickSearch {
                 titles[issue.key] = hits.first { $0.key == issue.key }?.summary
                 if titles[issue.key] == nil { missing.insert(issue.key) } else { missing.remove(issue.key) }
             }
-            showBranches()
+            showCurrent()
             if !missing.contains(issue.key) { count += 1 }
         }
     }
 
     /// Once the mark was moved, only titles change: another row must not come under it, nor its own go.
-    private func showBranches() {
-        if isEmpty, isMoved { branches = branches.map(titled) } else { branches = known; if isEmpty { place = start } }
+    private func showCurrent() {
+        if isEmpty, isMoved { branches = branches.map(titled) } else { branches = known; mine = knownMine; if isEmpty { place = start } }
     }
 
     /// Asking again while the same search runs waits for that one: a second answer would undo what was marked meanwhile.
     public func search() async {
         guard !isEmpty else { return clear() }
+        if isOutdated { forget() }
         let text = text
         if let running, running.text == text { return await running.task.value }
         turn += 1
@@ -113,6 +145,8 @@ public final class QuickSearch {
         let result: Result<[Hit], Error>
         do { result = .success(try await model.find(text)) } catch { result = .failure(error) }
         guard text == self.text, turn == self.turn else { return }
+        // Another login came meanwhile, so that one is asked instead.
+        guard !isOutdated else { return await search() }
         answered = text; place = 0
         switch result {
         case .success(let found): hits = Array(found.prefix(Self.limit)); error = nil

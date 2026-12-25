@@ -37,7 +37,7 @@ final class QuickPanel: NSPanel {
         top = NSPoint(x: area.midX - Self.width / 2, y: area.maxY - area.height * 0.22)
         resize(to: frame.height)
         makeKeyAndOrderFront(nil)
-        Task { await search.lookAtBranches() }
+        Task { await search.lookAtWork() }
     }
 
     /// Grows downwards.
@@ -150,7 +150,7 @@ private struct QuickSearchView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(search.shown.enumerated()), id: \.element.id) { index, hit in
                         let branch = search.isEmpty && index < search.branches.count ? search.branches[index].branch : nil
-                        if search.isEmpty, index == 0 || index == search.branches.count { header(branch == nil ? "최근 본 티켓" : "작업 중인 브랜치") }
+                        if search.isEmpty, index == 0 || index == search.current.count { header(index == search.current.count ? "최근 본 티켓" : branch == nil ? "진행 중인 내 작업" : "작업 중인 브랜치") }
                         Button { search.choose(index); choose() } label: { QuickRow(hit: hit, branch: branch, isChosen: index == search.place) }.buttonStyle(.plain)
                     }
                 }

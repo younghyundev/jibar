@@ -488,21 +488,32 @@ public final class AppModel {
 
     /// More than are shown, as some may not exist.
     static let branchLimit = 10
-    static let branchAge: TimeInterval = 30 * 24 * 3600
 
     /// The issues of the branches used last in a folder's repositories, without their titles.
     func branchIssues(in folder: URL) async throws -> [BranchIssue] {
         guard let client else { return [] }
         let session = session, branches = await Task.detached { RepoBranch.scan(folder) }.value
         guard session == self.session else { throw CancellationError() }
-        let recent = branches.filter { $0.used > Date.now.addingTimeInterval(-Self.branchAge) }
+        let recent = branches.filter { $0.used > Date.now.addingTimeInterval(-RepoBranch.age) }
         guard !recent.isEmpty else { return [] }
         let projects = try await projectKeys(client)
+        // Off the main actor, as it may read files.
+        let issues = await Task.detached {
+            recent.compactMap { branch in branch.key(projects: projects, areAll: projects.count < JiraClient.projectLimit).map { key in
+                BranchIssue(key: key, branch: branch, isLikely: projects.contains { key.hasPrefix($0.uppercased() + "-") })
+            } }
+        }.value
+        guard session == self.session else { throw CancellationError() }
         var keys: Set<String> = []
-        let issues = recent.compactMap { branch in branch.key(projects: projects, areAll: projects.count < JiraClient.projectLimit).map { key in
-            BranchIssue(key: key, branch: branch, isLikely: projects.contains { key.hasPrefix($0.uppercased() + "-") })
-        } }
         return Array(issues.filter { keys.insert($0.key).inserted }.prefix(Self.branchLimit))
+    }
+
+    /// My issues that are under way, lately changed ones first.
+    func workUnderWay(limit: Int) async throws -> [Hit] {
+        guard let client else { return [] }
+        let session = session, found = try await client.workUnderWay(limit: limit)
+        guard session == self.session else { throw CancellationError() }
+        return found
     }
 
     /// The issue that was typed as a key or pasted as a link.

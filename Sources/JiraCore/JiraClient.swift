@@ -165,6 +165,11 @@ public struct JiraClient: Sendable {
         try await hits("assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC", limit: Self.workLimit)
     }
 
+    /// Of those, the ones under way. 4 is that category on every site; its name is translated.
+    public func workUnderWay(limit: Int) async throws -> [Hit] {
+        try await hits("assignee = currentUser() AND statusCategory = 4 ORDER BY updated DESC", limit: limit)
+    }
+
     private func hits(byKey jql: String?) async throws -> [Hit] {
         do { return try await hits(jql) } catch JiraError.api { return [] } // How Jira may answer for a key of no project.
     }

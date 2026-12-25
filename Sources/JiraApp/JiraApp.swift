@@ -73,8 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if LoginItem.isLaunching { session.hideFirstWindow() }
     }
 
-    /// Back from the system's settings, perhaps.
-    func applicationDidBecomeActive(_ notification: Notification) { Task { await session.checkAlerts() } }
+    /// Back from the system's settings, perhaps, or to look at the list.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await session.checkAlerts() }
+        Task { await session.model.refreshIfOld() }
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         // One that was asked for by hand waits for its button.

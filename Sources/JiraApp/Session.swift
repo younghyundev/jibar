@@ -50,7 +50,17 @@ final class Session {
     var savedEmail: String { UserDefaults.standard.string(forKey: Self.emailKey) ?? "" }
     var savedSite: String { UserDefaults.standard.string(forKey: Self.siteKey) ?? "" }
 
+    static let refreshKey = "refreshMinutes"
+    static let refreshChoices = [1, 5, 10]
+
+    /// As chosen in the settings.
+    func setInterval() {
+        let minutes = UserDefaults.standard.integer(forKey: Self.refreshKey)
+        model.interval = TimeInterval(Self.refreshChoices.contains(minutes) ? minutes : 1) * 60
+    }
+
     func start() {
+        setInterval()
         HotKey.shared.action = { [weak self] in self?.quickPanel.toggle() }
         model.onNew = { [weak self] in self?.announce($0) }
         if transport is DemoTransport {

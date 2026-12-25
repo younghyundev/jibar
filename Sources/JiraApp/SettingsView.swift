@@ -85,10 +85,17 @@ struct AlertSettings: View {
     @AppStorage(Alerts.wantedKey) private var wantsBanners = true
     @AppStorage(Alerts.soundKey) private var wantsSound = true
     @AppStorage(Alerts.styleKey) private var style = BannerStyle.full
+    @AppStorage(Session.refreshKey) private var minutes = 1
     @State private var testResult: String?
 
     var body: some View {
         Form {
+            Section {
+                Picker("새로고침 주기", selection: $minutes) { ForEach(Session.refreshChoices, id: \.self) { Text("\($0)분").tag($0) } }
+                    .onChange(of: minutes) { session.setInterval() }
+            } footer: {
+                Text("배너는 새로고침할 때 옵니다. 앱이나 메뉴 막대 창을 열면 읽은 지 1분이 넘은 목록은 바로 새로 읽습니다.").font(.callout).foregroundStyle(.secondary)
+            }
             Section("배너") {
                 Toggle("새 알림을 배너로 받기", isOn: $wantsBanners)
                 Toggle("소리 내기", isOn: $wantsSound).disabled(!wantsBanners)

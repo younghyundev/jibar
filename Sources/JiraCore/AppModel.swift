@@ -47,6 +47,8 @@ public final class AppModel {
     /// My issues that aren't done. Nil before the first look.
     public private(set) var work: [Hit]?
     public private(set) var workError: String?
+    /// What the issues of the inbox are like, by key, as far as it was looked up.
+    public private(set) var issues: [String: Hit] = [:]
     public var workGroups: [StatusGroup] { StatusGroup.groups(work ?? []) }
     /// What the search field says.
     public var query = ""
@@ -93,7 +95,15 @@ public final class AppModel {
     @ObservationIgnored private var inboxFailures = 0
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var polling: Task<Void, Never>?
-    static let interval: TimeInterval = 60
+    /// How long after a look at the inbox the next one comes. A change looks at once.
+    public var interval: TimeInterval = AppModel.shortest { didSet { if interval != oldValue { looksSoon = true; pause?.cancel() } } }
+    public static let shortest: TimeInterval = 60
+    @ObservationIgnored private var pause: Task<Void, Never>?
+    /// Don't wait after what is being read just now.
+    @ObservationIgnored private var looksSoon = false
+    /// When the list was last read, not only asked for.
+    @ObservationIgnored private var lastLook = Date.distantPast
+    @ObservationIgnored private var fresh: Task<Void, Never>?
     static let readLag: TimeInterval = 180
     static let seenLimit = 2000
     static let pastLimit = 50
@@ -142,23 +152,32 @@ public final class AppModel {
         notices = []; selectedID = nil; open = nil; past = []; future = []
         recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
-        work = nil; workError = nil; labels = nil; me = nil
+        work = nil; workError = nil; labels = nil; me = nil; issues = [:]; lastLook = .distantPast
         listError = nil; usesFallback = false; hasMoreUnread = false; hasLooked = false
         phase = .ready
         if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url) }
         polling = Task { [weak self] in
             while !Task.isCancelled {
+                self?.looksSoon = false
                 guard let wait = await self?.refresh() else { return }
                 // To tell whom a comment mentions, before the first banner.
                 await self?.learnAccount()
                 // Kept fresh once someone has looked at it.
                 if self?.work != nil || self?.workError != nil { await self?.refreshWork() }
-                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
+                await self?.rest(wait)
             }
         }
     }
 
-    private func stop() { polling?.cancel(); loading?.cancel() }
+    private func rest(_ wait: TimeInterval) async {
+        guard !looksSoon else { return }
+        let pause = Task<Void, Never> { try? await Task.sleep(for: .seconds(wait)) }
+        self.pause = pause
+        await pause.value
+    }
+
+    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel() }
 
     // MARK: List
 
@@ -166,7 +185,7 @@ public final class AppModel {
     @discardableResult
     public func refresh() async -> TimeInterval? {
         guard let client else { return nil }
-        guard !isRefreshing else { return Self.interval }
+        guard !isRefreshing else { return interval }
         let quiet = quietUntil.timeIntervalSinceNow
         guard quiet <= 0 else { return quiet }
         isRefreshing = true
@@ -175,6 +194,7 @@ public final class AppModel {
         do {
             guard let inbox = try await load(client, session: session), session == self.session else { return nil }
             show(inbox.0, fallback: inbox.fallback)
+            lastLook = .now
             listError = nil
         } catch JiraError.unauthorized {
             guard session == self.session else { return nil }
@@ -185,13 +205,41 @@ public final class AppModel {
             guard session == self.session else { return nil }
             quietUntil = Date.now.addingTimeInterval(wait)
             listError = JiraError.rateLimited(retryAfter: wait).localizedDescription
-            return max(wait, Self.interval)
+            return max(wait, interval)
         } catch is CancellationError {
         } catch {
             guard session == self.session else { return nil }
             listError = error.localizedDescription
         }
-        return Self.interval
+        return interval
+    }
+
+    /// For someone who comes to look at the lists, which may be as old as `interval`. Comes back once the inbox
+    /// was read, also when someone else had asked.
+    public func refreshIfOld() async {
+        if let fresh { return await fresh.value }
+        guard phase == .ready, Date.now.timeIntervalSince(lastLook) > Self.shortest else { return }
+        if work != nil || workError != nil { Task { await refreshWork() } }
+        // On its own: the view that asked may close before the answer.
+        let look = Task<Void, Never> { await refresh() }
+        fresh = look
+        await look.value
+        fresh = nil
+    }
+
+    /// Looks up what the issues of these notices are like now. What was known stays when that fails.
+    public func lookUpIssues(_ groups: [NoticeGroup]) async {
+        let keys = groups.compactMap(\.key)
+        guard let client, phase == .ready, !keys.isEmpty, quietUntil <= .now else { return }
+        let session = session
+        do {
+            let found = try await client.issues(keys)
+            guard session == self.session else { return }
+            // One that isn't there any more, or not for me, must not go on as it was.
+            for key in keys { issues[key] = found.first { $0.key == key } }
+        } catch JiraError.rateLimited(let wait) {
+            if session == self.session { quietUntil = Date.now.addingTimeInterval(wait) }
+        } catch {} // Only the state is missing then.
     }
 
     /// Nil when another login took over meanwhile.
@@ -277,10 +325,21 @@ public final class AppModel {
     // MARK: Reading
 
     public func select(_ id: Notice.ID?) {
-        selectedID = id
-        guard let notice = selected else { return }
-        if let link = notice.issue { openIssue(link) } else { loading?.cancel(); leave(); turn(to: nil); open = nil }
+        guard let notice = go(to: id) else { return }
         Task { await markRead(notice.id) }
+    }
+
+    /// Opens the issue at the latest of its notices and marks all of them read.
+    public func select(_ group: NoticeGroup) {
+        guard go(to: group.notices[0].id) != nil else { return }
+        Task { await markRead(group.notices.map(\.id)) }
+    }
+
+    private func go(to id: Notice.ID?) -> Notice? {
+        selectedID = id
+        guard let notice = selected else { return nil }
+        if let link = notice.issue { openIssue(link) } else { loading?.cancel(); leave(); turn(to: nil); open = nil }
+        return notice
     }
 
     /// Opens what a banner was about, also when it has left the list or the app has just started.
@@ -292,23 +351,29 @@ public final class AppModel {
         if cloudID == nil { pendingRead = id } else { Task { await markRead(id) } }
     }
 
-    public func markRead(_ id: Notice.ID) async {
-        guard let client, let cloudID, !id.hasPrefix(Notice.searchPrefix) else { return }
+    public func markRead(_ id: Notice.ID) async { await markRead([id]) }
+
+    /// In one go, so that none of them is left when the list is read next.
+    private func markRead(_ ids: [Notice.ID]) async {
+        guard let client, let cloudID else { return }
         // One that a banner opened may not be in the list.
-        if let index = notices.firstIndex(where: { $0.id == id }) {
-            guard !notices[index].isRead else { return }
-            notices[index].isRead = true
-        }
+        let read = Set(notices.filter(\.isRead).map(\.id))
+        var left = ids.filter { !$0.hasPrefix(Notice.searchPrefix) && !read.contains($0) }
+        guard !left.isEmpty else { return }
         let session = session
-        readHere[id] = .now
+        setRead(true, Set(left))
         do {
-            try await client.markRead([id], cloudID: cloudID)
+            while !left.isEmpty {
+                let batch = Array(left.prefix(JiraClient.feedSize))
+                try await client.markRead(batch, cloudID: cloudID)
+                guard session == self.session else { return }
+                left.removeFirst(batch.count)
+            }
             // The visible ones are done; bring in the rest.
-            if session == self.session, hasMoreUnread, unreadCount == 0 { await refresh() }
+            if hasMoreUnread, unreadCount == 0 { await refresh() }
         } catch {
             guard session == self.session else { return }
-            readHere[id] = nil
-            if let index = notices.firstIndex(where: { $0.id == id }) { notices[index].isRead = false }
+            setRead(false, Set(left))
             listError = "읽음으로 바꾸지 못했습니다. \(error.localizedDescription)"
         }
     }

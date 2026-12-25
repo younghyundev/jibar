@@ -170,6 +170,12 @@ public struct JiraClient: Sendable {
         try await hits("assignee = currentUser() AND statusCategory = 4 ORDER BY updated DESC", limit: limit)
     }
 
+    /// Those of the issues that there are.
+    public func issues(_ keys: [String]) async throws -> [Hit] {
+        let keys = keys.compactMap(IssueQuery.key)
+        return try await hits(keys.isEmpty ? nil : IssueQuery.jql(keys: keys), limit: keys.count)
+    }
+
     private func hits(byKey jql: String?) async throws -> [Hit] {
         do { return try await hits(jql) } catch JiraError.api { return [] } // How Jira may answer for a key of no project.
     }
@@ -177,10 +183,10 @@ public struct JiraClient: Sendable {
     private func hits(_ jql: String?, limit: Int = searchLimit) async throws -> [Hit] {
         guard let jql else { return [] }
         let data = try await send(request("rest/api/3/search/jql", query: [
-            "jql": jql, "maxResults": "\(limit)", "fields": "summary,status,issuetype,updated"]))
+            "jql": jql, "maxResults": "\(limit)", "fields": "summary,status,issuetype,updated,duedate"]))
         return try decode(SearchReply.self, data).issues.map {
             Hit(key: $0.key, summary: $0.fields.summary ?? "", type: $0.fields.issuetype?.name, status: $0.fields.status?.name ?? "",
-                statusCategory: $0.fields.status?.statusCategory?.key, updated: JiraDate.parse($0.fields.updated))
+                statusCategory: $0.fields.status?.statusCategory?.key, updated: JiraDate.parse($0.fields.updated), due: $0.fields.duedate)
         }
     }
 
@@ -429,7 +435,7 @@ private struct Status: Decodable {
 private struct IssueReply: Decodable {
     struct Fields: Decodable {
         let summary: String?; let status: Status?; let assignee: Person?; let reporter: Person?
-        let priority: Named?; let issuetype: Named?; let updated: String?
+        let priority: Named?; let issuetype: Named?; let updated: String?; let duedate: String?
     }
     struct Rendered: Decodable { let description: String? }
     let key: String; let fields: Fields; let renderedFields: Rendered?

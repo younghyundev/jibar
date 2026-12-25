@@ -20,6 +20,26 @@ public struct StatusGroup: Equatable, Sendable, Identifiable {
     }
 }
 
+/// What the inbox has about one issue, in its order.
+public struct NoticeGroup: Equatable, Sendable, Identifiable {
+    /// The issue's key, or for a notice about none its own ID.
+    public let id: String
+    public let key: String?
+    public let notices: [Notice]
+    public var title: String { notices[0].title }
+
+    /// The issue heard of last comes first.
+    public static func groups(_ notices: [Notice]) -> [NoticeGroup] {
+        var order: [String] = [], members: [String: [Notice]] = [:]
+        for notice in notices {
+            let id = notice.issue?.key ?? notice.id
+            if members[id] == nil { order.append(id) }
+            members[id, default: []].append(notice)
+        }
+        return order.compactMap { id in members[id].map { NoticeGroup(id: id, key: $0[0].issue?.key, notices: $0) } }
+    }
+}
+
 /// A comment and the replies to it, oldest first.
 struct CommentThread: Equatable {
     /// Nil when it is older than the comments that were loaded.

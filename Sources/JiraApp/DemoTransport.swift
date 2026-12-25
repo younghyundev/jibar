@@ -9,9 +9,8 @@ struct DemoTransport: Transport {
         let url = request.url!
         let answer: Any = switch url.lastPathComponent {
         case "search" where url.path().hasSuffix("project/search"): ["values": [["key": "DEMO"]]]
-        case "jql": ["issues": [("DEMO-7", "첨부 목록 정렬", "완료", "done"), ("DEMO-1", "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "작업 중", "indeterminate"),
-                                   ("DEMO-3", "로그인 화면 문구 수정", "대기 중", "new"), ("DEMO-4", "알림 설정 화면", "작업 중", "indeterminate")].map {
-            ["key": $0.0, "fields": ["summary": $0.1, "status": ["name": $0.2, "statusCategory": ["key": $0.3]], "updated": "2026-12-23T10:00:00.000+0900"]] as [String: Any]
+        case "jql": ["issues": Self.issues.dropLast().map {
+            ["key": $0.key, "fields": ["summary": $0.summary, "status": $0.state, "updated": "2026-12-23T10:00:00.000+0900", "duedate": $0.due as Any]] as [String: Any]
         }]
         case "search" where url.path().contains("/user/"): [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], ["accountId": "3", "displayName": "최바다"]]
         case "label": ["values": ["web", "app"]]
@@ -26,9 +25,9 @@ struct DemoTransport: Transport {
             comment("2", "이하늘", "네, 오늘 안에 반영하겠습니다. <a href=\"https://demo.atlassian.net/browse/DEMO-7\">DEMO-7</a>도 함께 볼게요.", parent: 1),
             comment("1", "박가람", "<p>표 정렬이 깨져 보여요.</p><ul><li>Safari에서만 재현</li><li>폭 1024 이하</li></ul>")]]
         default: ["key": url.lastPathComponent, "fields": [
-            "summary": url.lastPathComponent == "DEMO-2" ? "상담 첨부 개선" : "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "status": url.lastPathComponent == "DEMO-7" ? ["name": "완료", "statusCategory": ["key": "done"]] : ["name": "작업 중", "statusCategory": ["key": "indeterminate"]] as [String: Any],
+            "summary": Self.issue(url.lastPathComponent).summary, "status": Self.issue(url.lastPathComponent).state,
             "issuetype": ["name": "작업"], "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
-            "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": JiraDay.text(.now.addingTimeInterval(6 * 86400)), "labels": ["web"],
+            "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": Self.issue(url.lastPathComponent).due as Any, "labels": ["web"],
             "customfield_1": JiraDay.text(.now.addingTimeInterval(-3 * 86400)), "customfield_2": [["name": "스프린트 12", "state": "active"]],
             "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : ["key": "DEMO-2", "fields": ["summary": "상담 첨부 개선"]] as Any,
             "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
@@ -74,15 +73,31 @@ struct DemoTransport: Transport {
          "body": author == "이하늘" ? ["type": "doc", "content": [["type": "paragraph", "content": [["type": "mention", "attrs": ["id": "2", "text": "@박가람"]], ["type": "text", "text": " 네, 오늘 안에 반영하겠습니다."]]]]] as [String: Any] : NSNull() as Any]
     }
 
+    private struct DemoIssue {
+        let key, summary, status, category: String
+        var daysLeft: Double?
+        var state: [String: Any] { ["name": status, "statusCategory": ["key": category]] }
+        var due: String? { daysLeft.map { JiraDay.text(.now.addingTimeInterval($0 * 86400)) } }
+    }
+
+    private static let issues = [
+        DemoIssue(key: "DEMO-7", summary: "첨부 목록 정렬", status: "완료", category: "done"),
+        DemoIssue(key: "DEMO-1", summary: "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", status: "작업 중", category: "indeterminate", daysLeft: 6),
+        DemoIssue(key: "DEMO-4", summary: "알림 설정 화면", status: "작업 중", category: "indeterminate", daysLeft: -2),
+        DemoIssue(key: "DEMO-3", summary: "로그인 화면 문구 수정", status: "대기 중", category: "new"),
+        DemoIssue(key: "DEMO-9", summary: "릴리즈 노트 정리", status: "대기 중", category: "new", daysLeft: 0),
+        // The parent of the others.
+        DemoIssue(key: "DEMO-2", summary: "상담 첨부 개선", status: "작업 중", category: "indeterminate")]
+    private static func issue(_ key: String) -> DemoIssue { issues.first { $0.key == key } ?? issues[1] }
+
     private var inbox: [String: Any] {
-        let rows = [("박가람", "댓글을 남겼습니다", "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "표 정렬이 깨져 보여요.", "unread"),
-                    ("이하늘", "회원님을 멘션했습니다", "릴리즈 노트 정리", "@나 확인 부탁드려요", "unread"),
-                    ("최바다", "상태를 변경했습니다", "로그인 화면 문구 수정", "", "read")]
+        let rows = [("박가람", "댓글을 남겼습니다", 1, "표 정렬이 깨져 보여요.", "unread", 10), ("이하늘", "댓글을 남겼습니다", 1, "저도 같은 증상이 있어요.", "unread", 32),
+                    ("이하늘", "회원님을 멘션했습니다", 9, "@나 확인 부탁드려요", "unread", 150), ("최바다", "상태를 변경했습니다", 3, "", "read", 1500)]
         let nodes = rows.enumerated().map { index, row -> [String: Any] in
             let document = "{\"type\":\"doc\",\"content\":[{\"type\":\"text\",\"text\":\"\(row.3)\"}]}"
-            return ["headNotification": ["notificationId": "\(index)", "timestamp": "2026-12-24T0\(3 - index):00:00.000Z", "readState": row.4,
-                "content": ["message": row.1, "url": "https://demo.atlassian.net/browse/DEMO-\(index + 1)?focusedCommentId=1",
-                    "bodyItems": [["document": ["format": "ADF", "data": document]]], "entity": ["title": row.2], "actor": ["displayName": row.0, "avatarURL": row.0 == "박가람" ? Self.avatar : ""]]]]
+            return ["headNotification": ["notificationId": "\(index)", "timestamp": Date.now.addingTimeInterval(-60 * Double(row.5)).ISO8601Format(), "readState": row.4,
+                "content": ["message": row.1, "url": "https://demo.atlassian.net/browse/DEMO-\(row.2)?focusedCommentId=1",
+                    "bodyItems": [["document": ["format": "ADF", "data": document]]], "entity": ["title": Self.issue("DEMO-\(row.2)").summary], "actor": ["displayName": row.0, "avatarURL": row.0 == "박가람" ? Self.avatar : ""]]]]
         }
         return ["data": ["notifications": ["recent": ["nodes": nodes], "unread": ["nodes": []], "markNotificationsByIdsAsRead": "ok"]]]
     }

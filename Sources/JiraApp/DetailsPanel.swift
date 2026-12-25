@@ -59,7 +59,7 @@ struct DetailsPanel: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if let deadline {
-                    Text(countdown(deadline.daysLeft)).scaledFont(17, .semibold).foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.primary)).fixedSize()
+                    Text(deadline.text).scaledFont(17, .semibold).foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.primary)).fixedSize()
                 } else {
                     Text(details.due == nil ? "기한 없음" : "일정").scaledFont(13, .medium).foregroundStyle(.secondary).fixedSize()
                 }
@@ -73,8 +73,6 @@ struct DetailsPanel: View {
             }
         }
     }
-
-    private func countdown(_ days: Int) -> String { days == 0 ? "오늘까지" : days > 0 ? "\(days)일 남음" : "\(-days)일 지남" }
 
     private func day(_ name: String, _ day: String?, canEdit: Bool, save: @escaping (String?) -> Void) -> some View {
         let date = day.flatMap(JiraDay.date), text = date.map(shortDay) ?? day

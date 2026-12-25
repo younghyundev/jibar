@@ -18,28 +18,31 @@ struct MenuPanel: View {
             if model.phase == .needsLogin {
                 Text("로그인이 필요합니다").padding(16)
             } else {
-                TabPicker(tab: $tab, unread: model.unreadText).padding(12)
+                HStack(spacing: 4) {
+                    MenuTabs(tab: $tab, unread: model.unreadText)
+                    IconButton(name: "새로고침", icon: "arrow.clockwise", size: 13, action: session.refreshList)
+                }
+                .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 8)
                 UpdateNote(session: session)
-                Divider()
                 switch tab {
                 case .notices: notices
                 case .work: work
                 }
             }
             Divider()
-            HStack {
-                IconButton(name: "창 열기", icon: "macwindow", action: show)
-                IconButton(name: "새로고침", icon: "arrow.clockwise", action: session.refreshList)
+            HStack(spacing: 2) {
+                OpenButton(action: show)
                 Spacer()
-                IconButton(name: "설정", icon: "gearshape") { session.showSettings(); close() }
-                IconButton(name: "종료", icon: "power") { NSApp.terminate(nil) }
+                IconButton(name: "설정", icon: "gearshape", size: 13) { session.showSettings(); close() }
+                MoreMenu(session: session)
             }
-            .padding(8)
+            .padding(.horizontal, 8).padding(.vertical, 6)
         }
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resized($0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Backdrop(radius: 12))
+        .task { await model.refreshIfOld() }
     }
 
     @ViewBuilder private var notices: some View {
@@ -52,14 +55,21 @@ struct MenuPanel: View {
             Text(model.isMarkingAll ? "읽음으로 바꾸는 중…" : model.listError ?? (!model.hasLooked ? "알림을 불러오는 중…" : model.usesFallback ? "알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다" : model.hasMoreUnread ? "안 읽은 알림을 더 불러오는 중…" : "안 읽은 알림이 없습니다"))
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
         } else {
-            MarkAllBar(model: model).padding(.horizontal, 12).padding(.vertical, 8)
-            Divider()
-            MenuList(guess: CGFloat(unread.count) * 88, limit: listLimit) {
-                ForEach(unread) { notice in
-                    MenuRow { model.tab = .notices; model.select(notice.id); show() } label: { NoticeRow(notice: notice) }
-                    Divider()
+            let groups = NoticeGroup.groups(unread)
+            let lines = groups.map { min($0.notices.count, NoticeCard.lineLimit) }.reduce(0, +)
+            MenuList(guess: CGFloat(lines * 28 + groups.count * 58) * zoom, limit: listLimit) {
+                ForEach(groups) { group in
+                    NoticeCard(group: group, issue: group.key.flatMap { model.issues[$0] }) {
+                        model.tab = .notices; model.select(group); show()
+                    } open: { notice in model.tab = .notices; model.select(notice.id); show() }
                 }
             }
+            .task(id: groups.map(\.id)) {
+                // What is old may be about to change, and this with it.
+                await model.refreshIfOld()
+                if !Task.isCancelled { await model.lookUpIssues(groups) }
+            }
+            MarkAllBar(model: model, isCentered: true).padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 10)
         }
     }
 
@@ -67,12 +77,9 @@ struct MenuPanel: View {
         VStack(spacing: 0) {
             if model.work != nil, let error = model.workError { NoteBar(text: error) }
             if let work = model.work, !work.isEmpty {
-                MenuList(guess: CGFloat(work.count) * 64 + CGFloat(model.workGroups.count) * 32, limit: listLimit) {
+                MenuList(guess: (CGFloat(work.count) * 26 + CGFloat(model.workGroups.count) * 39) * zoom, limit: listLimit) {
                     ForEach(model.workGroups) { group in
-                        WorkHeader(group: group).padding(.horizontal, 12).padding(.top, 8)
-                        ForEach(group.issues) { hit in
-                            MenuRow { model.tab = .work; model.openIssue(IssueLink(key: hit.key)); show() } label: { HitRow(hit: hit, showsStatus: false) }
-                        }
+                        WorkCard(group: group) { hit in model.tab = .work; model.openIssue(IssueLink(key: hit.key)); show() }
                     }
                 }
             } else {
@@ -100,7 +107,7 @@ private struct MenuList<Content: View>: View {
     var body: some View {
         ScrollView {
             // Not lazy: what is guessed for rows not drawn depends on the height, which would never settle.
-            VStack(alignment: .leading, spacing: 0) { content }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            VStack(alignment: .leading, spacing: 8) { content }.padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 8).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .frame(height: min(height ?? guess, limit))
     }
@@ -109,6 +116,7 @@ private struct MenuList<Content: View>: View {
 /// Asks once more in its own place: a dialog would close the menu bar's window.
 struct MarkAllBar: View {
     let model: AppModel
+    var isCentered = false
     @State private var isAsking = false
 
     var body: some View {
@@ -124,6 +132,7 @@ struct MarkAllBar: View {
             } else if model.canMarkAll {
                 Spacer(minLength: 0)
                 Button("모두 읽음", systemImage: "checkmark.circle") { isAsking = true }.buttonStyle(.plain).foregroundStyle(.secondary)
+                if isCentered { Spacer(minLength: 0) }
             }
         }
         .scaledFont(12)
@@ -133,29 +142,42 @@ struct MarkAllBar: View {
 struct IconButton: View {
     let name: String
     let icon: String
+    var size: CGFloat = 15
     let action: () -> Void
     @State private var isOver = false
 
     var body: some View {
         Button(action: action) {
-            Label(name, systemImage: icon).labelStyle(.iconOnly).font(.system(size: 15)).frame(width: 32, height: 28)
+            Label(name, systemImage: icon).labelStyle(.iconOnly).font(.system(size: size)).frame(width: 32, height: 28)
                 .background(.quaternary.opacity(isOver ? 1 : 0), in: .rect(cornerRadius: 6)).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { isOver = $0 }.help(name)
     }
 }
 
-/// Opens what it shows in the window.
-private struct MenuRow<Label: View>: View {
-    let open: () -> Void
-    @ViewBuilder let label: Label
+private struct OpenButton: View {
+    let action: () -> Void
     @State private var isOver = false
 
     var body: some View {
-        Button(action: open) {
-            label.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 4)
-                .background(.quaternary.opacity(isOver ? 1 : 0)).contentShape(.rect)
+        Button(action: action) {
+            Label("Jibar 열기", systemImage: "macwindow").font(.system(size: 12, weight: .medium)).padding(.horizontal, 8).frame(height: 28)
+                .background(.quaternary.opacity(isOver ? 1 : 0), in: .rect(cornerRadius: 6)).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { isOver = $0 }
+    }
+}
+
+private struct MoreMenu: View {
+    let session: Session
+
+    var body: some View {
+        Menu {
+            if session.updater.version != nil { Button("업데이트 확인…", action: session.checkForUpdate) }
+            Button("Jibar 종료") { NSApp.terminate(nil) }
+        } label: {
+            Label("더 보기", systemImage: "ellipsis").labelStyle(.iconOnly).font(.system(size: 13)).frame(width: 32, height: 28).contentShape(.rect)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("더 보기")
     }
 }

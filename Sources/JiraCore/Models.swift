@@ -78,6 +78,8 @@ public struct Hit: Equatable, Sendable, Identifiable {
     public let status: String
     public let statusCategory: String?
     public let updated: Date?
+    /// The day it is due, as Jira writes it.
+    public var due: String?
 }
 
 public struct CommentPage: Equatable, Sendable {

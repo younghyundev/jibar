@@ -21,7 +21,7 @@ struct IssueQuery: Equatable {
         byTitle = words.map { "summary ~ \"\($0)*\"" }.joined(separator: " AND ") + " ORDER BY updated DESC"
     }
 
-    private static func jql(keys: [String]) -> String {
+    static func jql(keys: [String]) -> String {
         "key in (\(keys.map { "\"\($0)\"" }.joined(separator: ", "))) ORDER BY updated DESC"
     }
 

@@ -15,6 +15,7 @@ final class Session {
     /// The word of it may come after it is done.
     var isReopening: Bool { abs(reopening.timeIntervalSinceNow) < 1 }
     @ObservationIgnored private var openSettings: (() -> Void)?
+    @ObservationIgnored private var updateWindow: UpdateWindow?
     @ObservationIgnored private var hidesFirstWindow = false
     @ObservationIgnored private let transport: Transport = CommandLine.arguments.contains("--demo") ? DemoTransport() : NetworkTransport()
     /// Goes up when the search field should take the keyboard.
@@ -143,11 +144,15 @@ final class Session {
 
     /// Over the app being used. `activate` alone only asks, and macOS may leave the window behind that app.
     private func comeForward(_ id: String) {
+        var wasUp = false
+        func window() -> NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(id) == true } }
+        func wasClosed() -> Bool { wasUp && window().map { !$0.isVisible && !$0.isMiniaturized } ?? false }
         func raise() {
-            guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(id) == true }) else { return }
+            guard let window = window(), !wasClosed() else { return }
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
+            wasUp = true
         }
         func front() -> pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
         let before = front()
@@ -164,6 +169,7 @@ final class Session {
                 let now = front()
                 if now != before, now != ProcessInfo.processInfo.processIdentifier { return }
             }
+            if wasClosed() { return }
             raise()
             // As a click in the Dock does it.
             let configuration = NSWorkspace.OpenConfiguration()
@@ -175,13 +181,16 @@ final class Session {
         }
     }
 
-    /// From the menu: the answer stands in the settings.
+    /// From the menu.
     func checkForUpdate() {
-        showSettings()
+        if updateWindow == nil { updateWindow = UpdateWindow(session: self) }
+        updateWindow?.show()
+        comeForward(UpdateWindow.id)
         Task { await updater.check() }
     }
 
     private func tellOfFailure() {
+        updateWindow?.close()
         let alert = NSAlert()
         alert.messageText = "업데이트를 설치하지 못했습니다"
         alert.informativeText = "설정의 일반 탭에서 업데이트 상태를 확인하세요."

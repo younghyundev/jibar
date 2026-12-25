@@ -46,6 +46,11 @@ public struct Details: Equatable, Sendable {
     public var due: String?
     public var sprint: String?
     public var parent: Hit?
+    /// The issues right below, unless `hasChildrenElsewhere`.
+    public var children: [Hit] = []
+    /// An epic doesn't list its issues; they have to be looked for.
+    public internal(set) var hasChildrenElsewhere = false
+    public var links: [LinkGroup] = []
     public var created: Date?
 
     public var editable: Set<Field> = []
@@ -60,6 +65,18 @@ public struct Details: Equatable, Sendable {
     public var hasStart: Bool { startField != nil }
 
     public init() {}
+}
+
+/// The issues that stand in one relation to an issue, such as "blocks", as Jira words it.
+public struct LinkGroup: Equatable, Sendable, Identifiable {
+    public var id: String { name }
+    public let name: String
+    public internal(set) var issues: [Hit]
+}
+
+extension [Hit] {
+    /// What is left to do first. The order stays otherwise.
+    public var openFirst: [Hit] { filter { $0.statusCategory != "done" } + filter { $0.statusCategory == "done" } }
 }
 
 /// One change to an issue. Those to lists add or remove a single item, so what others changed meanwhile stays.
@@ -130,6 +147,9 @@ extension Details {
         let sprints = custom(":gh-sprint").first.flatMap { fields[$0] as? [Object] } ?? []
         sprint = (sprints.last { $0["state"] as? String != "closed" } ?? sprints.last)?["name"] as? String
         parent = (fields["parent"] as? Object).flatMap(Self.hit)
+        children = (fields["subtasks"] as? [Object] ?? []).compactMap(Self.hit)
+        hasChildrenElsewhere = ((fields["issuetype"] as? Object)?["hierarchyLevel"] as? Int ?? 0) > 0
+        links = Self.links(fields["issuelinks"])
         created = JiraDate.parse(fields["created"] as? String)
 
         let names: [(Field, String?)] = [(.assignee, "assignee"), (.reporter, "reporter"), (.priority, "priority"), (.labels, "labels"),
@@ -162,6 +182,18 @@ extension Details {
         guard let item = value as? Object, let id = item["accountId"] as? String else { return nil }
         return Choice(id: id, name: item["displayName"] as? String ?? localized("알 수 없는 사용자"),
                       avatar: AvatarURL.make((item["avatarUrls"] as? Object)?["48x48"] as? String), email: item["emailAddress"] as? String)
+    }
+
+    /// A link is told once, from one of its ends, and has a word for each.
+    private static func links(_ value: Any?) -> [LinkGroup] {
+        (value as? [Object] ?? []).reduce(into: []) { groups, link in
+            let type = link["type"] as? Object, isInward = link["inwardIssue"] is Object
+            guard let issue = (link[isInward ? "inwardIssue" : "outwardIssue"] as? Object).flatMap(hit) else { return }
+            let name = type?[isInward ? "inward" : "outward"] as? String ?? type?["name"] as? String ?? localized("연결됨")
+            if let place = groups.firstIndex(where: { $0.name == name }) {
+                if !groups[place].issues.contains(where: { $0.key == issue.key }) { groups[place].issues.append(issue) }
+            } else { groups.append(LinkGroup(name: name, issues: [issue])) }
+        }
     }
 
     private static func hit(_ item: Object) -> Hit? {

@@ -15,6 +15,7 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            UnsentReplies(model: model, key: key, isFree: !editor.isComposing) { if model.takeFocusRequest() { editor.focus() } }
             if let error = model.sendError(key) {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).scaledFont(12).fixedSize(horizontal: false, vertical: true)
             }

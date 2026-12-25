@@ -26,7 +26,8 @@ struct DemoTransport: Transport {
             comment("1", "박가람", "<p>표 정렬이 깨져 보여요.</p><ul><li>Safari에서만 재현</li><li>폭 1024 이하</li></ul>")]]
         default: ["key": url.lastPathComponent, "fields": [
             "summary": Self.issue(url.lastPathComponent).summary, "status": Self.issue(url.lastPathComponent).state,
-            "issuetype": ["name": "작업"], "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
+            "issuetype": url.lastPathComponent == "DEMO-2" ? ["name": "에픽", "hierarchyLevel": 1] : ["name": "작업", "hierarchyLevel": 0],
+            "subtasks": Self.below(url.lastPathComponent), "issuelinks": Self.links(url.lastPathComponent), "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
             "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": Self.issue(url.lastPathComponent).due as Any, "labels": ["web"],
             "customfield_1": JiraDay.text(.now.addingTimeInterval(-3 * 86400)), "customfield_2": [["name": "스프린트 12", "state": "active"]],
             "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : ["key": "DEMO-2", "fields": ["summary": "상담 첨부 개선"]] as Any,
@@ -88,6 +89,12 @@ struct DemoTransport: Transport {
         DemoIssue(key: "DEMO-9", summary: "릴리즈 노트 정리", status: "대기 중", category: "new", daysLeft: 0),
         // The parent of the others.
         DemoIssue(key: "DEMO-2", summary: "상담 첨부 개선", status: "작업 중", category: "indeterminate")]
+    private static func short(_ key: String) -> [String: Any] { ["key": key, "fields": ["summary": issue(key).summary, "status": issue(key).state]] }
+    private static func below(_ key: String) -> [[String: Any]] { key == "DEMO-1" ? ["DEMO-7", "DEMO-3"].map(short) : [] }
+    private static func links(_ key: String) -> [[String: Any]] {
+        key == "DEMO-1" ? [["type": ["inward": "막혀 있음", "outward": "막고 있음"], "outwardIssue": short("DEMO-9")],
+                           ["type": ["inward": "관련 있음", "outward": "관련 있음"], "inwardIssue": short("DEMO-4")]] : []
+    }
     private static func issue(_ key: String) -> DemoIssue { issues.first { $0.key == key } ?? issues[1] }
 
     private var inbox: [String: Any] {

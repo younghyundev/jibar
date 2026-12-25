@@ -5,6 +5,7 @@ public struct JiraClient: Sendable {
     static let commentLimit = 50
     static let searchLimit = 30
     public static let workLimit = 100
+    public static let childLimit = 100
     static let graphQL = URL(string: "https://home.atlassian.com/gateway/api/graphql")!
 
     static let imageLimit = 20 * 1024 * 1024
@@ -170,6 +171,12 @@ public struct JiraClient: Sendable {
         try await hits("assignee = currentUser() AND statusCategory = 4 ORDER BY updated DESC", limit: limit)
     }
 
+    /// The issues right below this one, first those made first.
+    public func children(of key: String) async throws -> [Hit] {
+        guard let key = IssueQuery.key(key) else { return [] }
+        return try await hits("parent = \"\(key)\" ORDER BY created ASC", limit: Self.childLimit)
+    }
+
     /// Those of the issues that there are.
     public func issues(_ keys: [String]) async throws -> [Hit] {
         let keys = keys.compactMap(IssueQuery.key)
@@ -243,6 +250,16 @@ public struct JiraClient: Sendable {
         }
         guard let created = Self.object(data), let id = created["id"] as? String else { throw JiraError.unconfirmed }
         return Posted(id: id, parentID: Self.parentID(created))
+    }
+
+    /// Whom an answer to this comment goes to. Jira has no answers to answers, so it is the start of the thread.
+    func reply(to id: String, in key: String) async throws -> AppModel.Reply {
+        guard id.wholeMatch(of: /[0-9]+/) != nil else { throw JiraError.badResponse }
+        do {
+            guard let comment = Self.object(try await send(request("rest/api/3/issue/\(key)/comment/\(id)"))) else { throw JiraError.badResponse }
+            let author = Details.person(comment["author"])
+            return AppModel.Reply(parentID: Self.parentID(comment) ?? id, author: author?.name ?? localized("알 수 없는 사용자"), avatar: author?.avatar)
+        } catch JiraError.notFound { throw JiraError.comment(localized("댓글을 찾을 수 없습니다. 이미 지워졌거나 권한이 없습니다.")) }
     }
 
     /// `updated` is what the comment said when it was read; one changed since then is left alone.

@@ -10,13 +10,15 @@ public final class AppModel {
         public let link: IssueLink
         public var issue: Issue?
         public var comments: CommentPage?
+        /// The issues below it; nil while they are looked for.
+        public var children: [Hit]?
         public var focus: String?
         public var error: String?
         public var isLoading = true
     }
 
     /// The comment a draft answers.
-    public struct Reply: Equatable {
+    public struct Reply: Equatable, Sendable {
         /// Starts the thread; Jira has no replies to replies.
         let parentID: String
         public let author: String
@@ -25,7 +27,9 @@ public final class AppModel {
 
     public enum Tab: String, Sendable { case notices, work }
 
-    public private(set) var phase = Phase.starting
+    public private(set) var phase = Phase.starting { didSet { if phase != .starting { waiting.forEach { $0.resume() }; waiting = [] } } }
+    /// What was asked for before the login was read from the Keychain.
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     public private(set) var notices: [Notice] = []
     public private(set) var usesFallback = false
     public private(set) var hasMoreUnread = false
@@ -82,6 +86,8 @@ public final class AppModel {
     private var mentions: [CommentSlot: Mentions] = [:]
     @ObservationIgnored private var mentionHistory: [CommentSlot: MentionHistory] = [:]
     private var replies: [CommentSlot: Reply] = [:]
+    /// Written in banners, by the issue's new comment.
+    private var unsent: [CommentSlot: [Unsent]] = [:]
     private var edits: [CommentSlot: Edit] = [:]
     private var editErrors: [CommentSlot: String] = [:]
 
@@ -97,9 +103,9 @@ public final class AppModel {
     /// Jira asked for silence until then.
     @ObservationIgnored private var quietUntil = Date.distantPast
     /// A banner clicked before the login was read from the Keychain.
-    @ObservationIgnored private var pendingBanner: (id: Notice.ID, url: URL)?
-    /// Opened from a banner before the inbox could be reached; marked read once it can.
-    @ObservationIgnored private var pendingRead: Notice.ID?
+    @ObservationIgnored private var pendingBanner: (id: Notice.ID, url: URL, account: String?)?
+    /// Seen to in a banner before the inbox could be reached; marked read once it can.
+    @ObservationIgnored private var pendingRead: [Notice.ID] = []
     @ObservationIgnored private var projects: [String]?
     @ObservationIgnored private var running: (text: String, session: Int, task: Task<Void, Never>)?
     public private(set) var isRefreshing = false
@@ -167,14 +173,14 @@ public final class AppModel {
         stop()
         self.client = client
         session += 1; inboxFailures = 0; isRefreshing = false; isLoadingWork = false; isMarkingAll = false
-        cloudID = nil; seen = [:]; readHere = [:]; quietUntil = .distantPast; pendingRead = nil
+        cloudID = nil; seen = [:]; readHere = [:]; quietUntil = .distantPast; pendingRead = []
         notices = []; selectedID = nil; open = nil; past = []; future = []
         recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
         work = nil; workError = nil; labels = nil; me = nil; issues = [:]; lastLook = .distantPast; asked = (.distantPast, [])
         listError = nil; usesFallback = false; hasMoreUnread = false; hasLooked = false
         phase = .ready
-        if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url) }
+        if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url, account: banner.account) }
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 self?.looksSoon = false
@@ -316,7 +322,7 @@ public final class AppModel {
         hasMoreUnread = inbox.hasMoreUnread
         usesFallback = fallback
         hasLooked = true
-        if !fallback, let id = pendingRead { pendingRead = nil; Task { await markRead(id) } }
+        if !fallback, !pendingRead.isEmpty { let ids = pendingRead; pendingRead = []; Task { await markRead(ids) } }
         if !fresh.isEmpty { onNew(fresh) }
     }
 
@@ -371,12 +377,95 @@ public final class AppModel {
     }
 
     /// Opens what a banner was about, also when it has left the list or the app has just started.
-    public func openBanner(_ id: Notice.ID, url: URL) {
-        guard phase == .ready, let client else { pendingBanner = (id, url); return }
-        if notices.contains(where: { $0.id == id }) { return select(id) }
+    /// `account` is whose banner it is; another one gets the issue, but the notice isn't its to mark.
+    public func openBanner(_ id: Notice.ID, url: URL, account: String? = nil) {
+        guard phase == .ready, let client else { pendingBanner = (id, url, account); return }
+        let isMine = account == nil || account == client.account
+        if isMine, notices.contains(where: { $0.id == id }) { return select(id) }
         guard let link = client.site.issueLink(url) else { return }
         openIssue(link)
-        if cloudID == nil { pendingRead = id } else { Task { await markRead(id) } }
+        guard isMine else { return }
+        if cloudID == nil { pendingRead.append(id) } else { Task { await markRead(id) } }
+    }
+
+    private func ready() async {
+        if phase == .starting { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    public func markRead(_ banner: Banner) async {
+        await ready()
+        guard phase == .ready, client?.account == banner.account else { return }
+        if cloudID == nil { pendingRead.append(banner.notice) } else { await markRead(banner.notice) }
+    }
+
+    /// Answers the comment a banner was about. What can't be sent is kept for the issue's text field.
+    public func reply(_ text: String, to banner: Banner) async -> BannerReply {
+        guard let link = banner.link, let commentID = link.commentID else { return .failed(JiraError.notFound.localizedDescription) }
+        let slot = CommentSlot(account: banner.account, key: link.key), answer = Unsent(text: text, commentID: commentID)
+        unsent[slot, default: []].append(answer)
+        func change(_ change: (inout Unsent) -> Void) {
+            if let place = unsent[slot]?.firstIndex(where: { $0.id == answer.id }) { change(&unsent[slot]![place]) }
+        }
+        func fail(_ error: String) -> BannerReply {
+            change { $0.error = error }
+            return .failed(error)
+        }
+        await ready()
+        let stranger = localized("이 알림을 받은 계정으로 로그인되어 있지 않습니다.")
+        guard phase == .ready, let client, client.account == slot.account else { return fail(stranger) }
+        do {
+            let reply = try await client.reply(to: commentID, in: link.key)
+            change { $0.reply = reply }
+            // Logged out or in as someone else meanwhile.
+            guard phase == .ready, self.client?.account == slot.account else { return fail(stranger) }
+            let posted = try await client.addComment(text, to: link.key, parentID: reply.parentID)
+            unsent[slot]?.removeAll { $0.id == answer.id }
+            if unsent[slot]?.isEmpty == true { unsent[slot] = nil }
+            if phase == .ready, self.client?.account == slot.account {
+                if open?.link.key == link.key { open?.focus = posted.id; reloadIssue() }
+                Task { await markRead(banner) }
+            }
+            return posted.parentID == reply.parentID ? .sent : .sentAsNew
+        } catch JiraError.unconfirmed {
+            let error = JiraError.unconfirmed.localizedDescription
+            change { $0.isUnconfirmed = true; $0.error = error }
+            // It may be among the comments by now.
+            if phase == .ready, self.client?.account == slot.account, open?.link.key == link.key { reloadIssue() }
+            return .unconfirmed(error)
+        } catch { return fail(error.localizedDescription) }
+    }
+
+    /// The answers from banners that weren't sent, first the oldest.
+    public func unsentReplies(_ key: String) -> [Unsent] { unsent[newSlot(key)]?.filter { $0.error != nil } ?? [] }
+
+    /// Whether the field is free. Never into what is being written, nor to whom that goes.
+    public func canResume(_ key: String) -> Bool {
+        let slot = newSlot(key)
+        return editing[slot] == nil && drafts[slot] == nil && replies[slot] == nil && !isBusy(slot)
+    }
+
+    public func resume(_ answer: Unsent, in key: String) {
+        guard canResume(key), let error = answer.error else { return }
+        let slot = newSlot(key), comments = open?.link.key == key ? open?.comments?.comments ?? [] : []
+        let reply = answer.reply ?? comments.first { $0.id == answer.commentID }.map {
+            Reply(parentID: CommentThread.root(of: $0, in: comments), author: $0.author, avatar: $0.avatar)
+        }
+        // Once the comment is gone, the text would be left without whom it was for.
+        if let reply, deleting.contains(CommentSlot(account: slot.account, key: key, comment: reply.parentID)) { return }
+        guard drop(answer, in: key) else { return }
+        drafts[slot] = answer.text; replies[slot] = reply
+        // Without the comment it would go out as a new one, perhaps to more people.
+        sendErrors[slot] = reply == nil ? localized("답글을 달 댓글을 찾지 못했습니다. 지금 보내면 새 댓글로 올라갑니다.") : error
+        wantsFocus = true
+    }
+
+    /// False when it is gone already.
+    @discardableResult public func drop(_ answer: Unsent, in key: String) -> Bool {
+        let slot = newSlot(key)
+        guard let place = unsent[slot]?.firstIndex(where: { $0.id == answer.id }) else { return false }
+        unsent[slot]?.remove(at: place)
+        if unsent[slot]?.isEmpty == true { unsent[slot] = nil }
+        return true
     }
 
     public func markRead(_ id: Notice.ID) async { await markRead([id]) }
@@ -513,13 +602,19 @@ public final class AppModel {
             // Each on its own: without the comments the issue is still shown as it is now.
             do {
                 let ask = ask(), issue = try await client.issue(link.key)
-                if isCurrent() { open?.issue = issue; learn(hit(issue), about: issue.key, from: ask); recent?.add(issue.key, issue.summary) }
+                if isCurrent() { open?.issue = issue; if !issue.details.hasChildrenElsewhere { open?.children = issue.details.children }; learn(hit(issue), about: issue.key, from: ask); recent?.add(issue.key, issue.summary) }
             } catch { failure = error }
             do {
                 let page = try await comments
                 await account
                 if isCurrent() { open?.comments = page }
             } catch { failure = failure ?? error }
+            if isCurrent(), let issue = open?.issue, issue.details.hasChildrenElsewhere {
+                do {
+                    let children = try await client.children(of: issue.key)
+                    if isCurrent() { open?.children = children }
+                } catch { failure = failure ?? error }
+            }
             guard isCurrent() else { return }
             open?.error = failure?.localizedDescription; open?.isLoading = false
         }
@@ -689,7 +784,7 @@ public final class AppModel {
     }
 
     /// Something written here would be lost with the app.
-    public var hasDrafts: Bool { !drafts.isEmpty }
+    public var hasDrafts: Bool { !drafts.isEmpty || !unsent.isEmpty }
     public func draft(_ key: String) -> String { drafts[slot(key)] ?? "" }
     /// What is being sent stays as it is, with its mentions and the comment it answers, until Jira has answered.
     public func setDraft(_ text: String, for key: String) {

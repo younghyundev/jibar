@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories(BannerActions.categories)
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [session] _ in
                 MainActor.assumeIsolated { session.refreshList() }
@@ -95,10 +96,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        let id = info["notice"] as? String, url = (info["url"] as? String).flatMap { URL(string: $0) }
+        let content = response.notification.request.content, action = response.actionIdentifier
+        let id = content.userInfo["notice"] as? String, url = (content.userInfo["url"] as? String).flatMap { URL(string: $0) }
+        let account = content.userInfo["account"] as? String
+        let banner = account.flatMap { account in id.flatMap { id in url.map { Banner(notice: id, url: $0, account: account) } } }
+        let text = (response as? UNTextInputNotificationResponse)?.userText ?? "", title = content.subtitle
+        if let banner, action == BannerActions.readID { return await session.model.markRead(banner) }
+        // Sent without a word, it is a click.
+        if let banner, action == BannerActions.replyID, !text.allSatisfy(\.isWhitespace) { return await session.reply(text, to: banner, title: title) }
         await MainActor.run {
-            if let id, let url { session.model.openBanner(id, url: url) }
+            if let id, let url { session.model.openBanner(id, url: url, account: account) }
             session.showWindow()
         }
     }

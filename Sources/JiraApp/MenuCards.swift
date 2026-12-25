@@ -58,11 +58,7 @@ struct NoticeCard: View {
                             if marksUnread, !unread.isEmpty { Spacer(minLength: 0); Circle().fill(.tint).frame(width: 8, height: 8).accessibilityLabel("안 읽음") }
                         }
                         if let key = group.key {
-                            HStack(spacing: 5) {
-                                if let issue { Circle().fill(StatusLabel.color(issue.statusCategory)).frame(width: 7, height: 7) }
-                                Text([key, issue?.status].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
-                            }
-                            .scaledFont(11).foregroundStyle(.secondary)
+                            KeyLine(key: key, issue: issue)
                         }
                     }
                 }
@@ -88,6 +84,20 @@ private extension NoticeCard {
     @ViewBuilder func menu(_ unread: [Notice], url: URL?) -> some View {
         if !unread.isEmpty { Button("읽음으로 표시") { Task { await model.markRead(unread.map(\.id)) } } }
         if let url { LinkButtons(url: url) }
+    }
+}
+
+/// An issue's key with its status, as far as that is known.
+struct KeyLine: View {
+    let key: String
+    let issue: Hit?
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let issue { Circle().fill(StatusLabel.color(issue.statusCategory)).frame(width: 7, height: 7) }
+            Text([key, issue?.status].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
+        }
+        .scaledFont(11).foregroundStyle(.secondary)
     }
 }
 
@@ -153,7 +163,7 @@ struct WorkCard: View {
 }
 
 /// Lights up under the pointer.
-private struct CardButton<Label: View>: View {
+struct CardButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: Label
     @State private var isOver = false

@@ -256,6 +256,8 @@ struct DetailView: View {
                         Button("다시 시도") { model.reloadIssue() }
                         if let url = model.client?.site.issueURL(open.link.key) { Button("브라우저에서 열기") { openInBrowser(url) } }
                     }
+                    // The comment field isn't there to hold them.
+                    VStack(alignment: .leading, spacing: 8) { UnsentReplies(model: model, key: open.link.key, isFree: nil) }.padding(.horizontal, 24).padding(.bottom, 12)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }

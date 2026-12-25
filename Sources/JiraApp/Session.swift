@@ -314,6 +314,27 @@ final class Session {
         return nil
     }
 
+    /// Tells only what went wrong; a click on that opens the issue, where the text waits above the comment field.
+    func reply(_ text: String, to banner: Banner, title: String) async {
+        let content = UNMutableNotificationContent()
+        switch await model.reply(text, to: banner) {
+        case .sent: return
+        case .sentAsNew:
+            content.title = localized("답글이 새 댓글로 올라갔습니다")
+            content.body = localized("Jira가 답글로 저장하지 않았습니다. 눌러서 확인하세요.")
+        case .unconfirmed(let error):
+            content.title = localized("답글이 올라갔는지 확인하지 못했습니다")
+            content.body = localized("\(error) 쓴 글은 티켓의 댓글 칸 위에 있습니다.")
+        case .failed(let error):
+            content.title = localized("답글을 보내지 못했습니다")
+            content.body = localized("\(error) 쓴 글은 티켓의 댓글 칸 위에 있습니다.")
+        }
+        content.subtitle = title
+        content.sound = Alerts.sound
+        content.userInfo = ["notice": banner.notice, "url": banner.url.absoluteString, "account": banner.account]
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "reply-\(UUID().uuidString)", content: content, trigger: nil))
+    }
+
     private func announce(_ notices: [Notice]) {
         guard !(transport is DemoTransport), Alerts.isWanted else { return }
         let filter = Alerts.filter, notices = notices.filter { filter.wants($0, me: model.me) }
@@ -321,13 +342,26 @@ final class Session {
             let content = UNMutableNotificationContent()
             content.show(notice, as: Alerts.style)
             content.sound = Alerts.sound
-            content.userInfo = ["notice": notice.id, "url": notice.url?.absoluteString ?? ""]
+            content.userInfo = ["notice": notice.id, "url": notice.url?.absoluteString ?? "", "account": model.client?.account ?? ""]
+            content.categoryIdentifier = BannerActions(for: notice, style: Alerts.style)?.rawValue ?? ""
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
         }
         guard notices.count > Self.bannerLimit else { return }
         let content = UNMutableNotificationContent()
         content.title = localized("새 알림이 \(notices.count - Self.bannerLimit)개 더 있습니다")
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "more", content: content, trigger: nil))
+    }
+}
+
+extension BannerActions {
+    static let readID = "read", replyID = "reply"
+
+    /// Not from a locked Mac: anyone could answer there.
+    static var categories: Set<UNNotificationCategory> {
+        let read = UNNotificationAction(identifier: readID, title: localized("읽음으로 표시"), options: .authenticationRequired)
+        let reply = UNTextInputNotificationAction(identifier: replyID, title: localized("답글"), options: .authenticationRequired,
+                                                  textInputButtonTitle: localized("보내기"), textInputPlaceholder: localized("답글 쓰기"))
+        return Set(allCases.map { UNNotificationCategory(identifier: $0.rawValue, actions: $0 == .read ? [read] : [reply, read], intentIdentifiers: []) })
     }
 }
 

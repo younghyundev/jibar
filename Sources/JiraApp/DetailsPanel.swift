@@ -21,6 +21,8 @@ struct DetailsPanel: View {
                 StatusMenu(issue: issue, isSaving: model.saving(issue.key) != nil, save: save)
                 DetailCard { people }
                 DetailCard { plan.padding(12) }
+                if model.open?.children != nil || model.open?.isLoading == true { ChildIssues(model: model, issues: model.open?.children, isSearched: details.hasChildrenElsewhere) }
+                LinkedIssues(model: model, groups: details.links)
                 VStack(alignment: .leading, spacing: 12) { lists; parent; facts }.padding(.horizontal, 4).padding(.top, 6)
             }
             .disabled(model.saving(issue.key) != nil)

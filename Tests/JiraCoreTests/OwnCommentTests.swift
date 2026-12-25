@@ -56,6 +56,20 @@ private func text(_ text: String, marks: String = "[]") -> String { #"{"type":"t
         #expect(await waitUntil { model.open?.isLoading == false })
     }
 
+    @Test func anUnsentAnswerWaitsWhileItsCommentIsDeleted() async throws {
+        await open()
+        transport.on(Self.path + "/3", #"{"id":"3","parentId":1,"author":{"displayName":"이름"}}"#)
+        transport.on("POST " + Self.path, 400, "{}")
+        _ = await model.reply("답", to: Banner(notice: "n", url: URL(string: "https://example.atlassian.net/browse/AB-1?focusedCommentId=3")!, account: model.client!.account))
+        let answer = try #require(model.unsentReplies("AB-1").first)
+        transport.on("DELETE \(Self.path)/1") { _ in Thread.sleep(forTimeInterval: 0.2); return (204, "") }
+        let deletion = Task { await model.deleteComment("1") }
+        #expect(await waitUntil { !transport.requests("DELETE \(Self.path)/1").isEmpty })
+        model.resume(answer, in: "AB-1")
+        #expect(model.draft("AB-1").isEmpty && model.unsentReplies("AB-1") == [answer])
+        await deletion.value
+    }
+
     @Test func onlyMyCommentsCanBeChanged() async throws {
         await open()
         let open = try #require(model.open), issue = try #require(open.issue), comments = try #require(open.comments)

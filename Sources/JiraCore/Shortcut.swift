@@ -47,14 +47,14 @@ public struct Shortcut: Equatable, Sendable {
     public var problem: String? {
         if Self.functionKeys.contains(keyCode) || (keyCode == Self.space && modifiers == .option) { return nil }
         let strong = modifiers.subtracting(.shift)
-        if strong.isEmpty { return "⌃, ⌥, ⌘ 가운데 하나 이상과 함께 누르세요." }
+        if strong.isEmpty { return localized("⌃, ⌥, ⌘ 가운데 하나 이상과 함께 누르세요.") }
         // Such as redo, ⇧⌘Z.
         let isShared = strong == .command && keyCode != Self.space || Self.movingKeys.contains(keyCode)
         if Self.common.contains(where: { $0.0 == modifiers && $0.1.contains(keyCode) }) {
-            return "여러 Mac 앱이 함께 쓰는 단축키입니다. 다른 것을 누르세요."
+            return localized("여러 Mac 앱이 함께 쓰는 단축키입니다. 다른 것을 누르세요.")
         }
         if strong.rawValue.nonzeroBitCount < 2, !modifiers.contains(.shift) || isShared {
-            return "다른 앱에서 쓰는 키와 겹치기 쉽습니다. ⌃, ⌥, ⌘ 가운데 둘 이상과 함께 누르세요."
+            return localized("다른 앱에서 쓰는 키와 겹치기 쉽습니다. ⌃, ⌥, ⌘ 가운데 둘 이상과 함께 누르세요.")
         }
         return nil
     }

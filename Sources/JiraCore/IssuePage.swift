@@ -44,9 +44,9 @@ public enum IssuePage {
         let shown = threads.flatMap { ($0.first.map { [$0] } ?? []) + $0.replies }
         let bodies = ([issue.description] + shown.map(\.body)).filter { !$0.isBuilt }.map { prepare($0.html, site: site) }
         func body(_ text: RichText) -> String { "<div class=\"body\(text.isBuilt ? "" : " raw")\">\(text.isBuilt ? text.html : "")</div>" }
-        let description = issue.description.html.isEmpty ? "<p class=\"empty\">설명이 없습니다.</p>" : ""
+        let description = issue.description.html.isEmpty ? "<p class=\"empty\">\(localized("설명이 없습니다."))</p>" : ""
         let older = comments.olderCount > 0
-            ? "<a href=\"\(actionPrefix)issue\">이전 댓글 \(comments.olderCount)개 웹에서 보기</a>" : ""
+            ? "<a href=\"\(actionPrefix)issue\">\(localized("이전 댓글 \(comments.olderCount)개 웹에서 보기"))</a>" : ""
         func avatar(_ comment: Comment) -> String {
             if let source = comment.avatar.flatMap(AvatarURL.onPage) { return "<img class=\"avatar\" alt=\"\" src=\"\(HTML.escape(source))\">" }
             return "<span class=\"avatar\" aria-hidden=\"true\">\(HTML.escape(String(comment.author.prefix(1))))</span>"
@@ -56,13 +56,14 @@ public enum IssuePage {
         func time(_ comment: Comment) -> String {
             guard let date = comment.created else { return "" }
             let shown = day.map { Calendar.current.isDate($0, inSameDayAs: date) } == true ? format(date, .init(date: .omitted, time: .shortened)) : format(date, dayStyle(date, now).hour().minute())
-            return "<time title=\"\(HTML.escape(format(date, .init(date: .long, time: .shortened))))\">\(HTML.escape(shown))\(comment.edited ? " · 수정됨" : "")</time>"
+            return "<time title=\"\(HTML.escape(format(date, .init(date: .long, time: .shortened))))\">\(HTML.escape(shown))\(comment.edited ? " · " + localized("수정됨") : "")</time>"
         }
         func article(_ comment: Comment) -> String {
+            let more = HTML.escape(localized("더 보기"))
             let id = HTML.escape(comment.id), isMine = me != nil && comment.authorID == me
             return """
             <article id="comment-\(id)" class="comment\(comment.id == focus ? " focus" : "")\(isMine ? " mine" : "")">\(avatar(comment))<div class="main">
-            <header><b>\(HTML.escape(comment.author))</b>\(time(comment))<span class="acts"><a href="\(actionPrefix)reply/\(id)">\(replyIcon)답글</a><a class="more" href="\(actionPrefix)menu/\(id)" title="더 보기" aria-label="더 보기">\(moreIcon)</a></span></header>
+            <header><b>\(HTML.escape(comment.author))</b>\(time(comment))<span class="acts"><a href="\(actionPrefix)reply/\(id)">\(replyIcon)\(localized("답글"))</a><a class="more" href="\(actionPrefix)menu/\(id)" title="\(more)" aria-label="\(more)">\(moreIcon)</a></span></header>
             \(body(comment.body))
             </div></article>
             """
@@ -74,18 +75,21 @@ public enum IssuePage {
                 divider = "<h3 class=\"day\">\(HTML.escape(format(date, dayStyle(date, now).weekday(.wide))))</h3>"
             }
             let replies = thread.replies.isEmpty ? "" : "<div class=\"replies\">\(thread.replies.map(article).joined())</div>"
-            return "\(divider)<div class=\"thread\">\(thread.first.map(article) ?? "<p class=\"empty\">이전 댓글에 달린 답글</p>")\(replies)</div>"
+            return "\(divider)<div class=\"thread\">\(thread.first.map(article) ?? "<p class=\"empty\">\(localized("이전 댓글에 달린 답글"))</p>")\(replies)</div>"
         }.joined()
         let html = """
-        <!doctype html><html lang="ko"><head><meta charset="utf-8">
+        <!doctype html><html lang="\(AppLanguage.running.rawValue)"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <section class="description"><h1 class="title">\(HTML.escape(issue.summary))</h1>\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)웹에서 본문 수정</a></section>
-        <div class="part"><h2>댓글 <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty\">댓글이 없습니다.</p>" : list)
+        <section class="description"><h1 class="title">\(HTML.escape(issue.summary))</h1>\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
+        <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty\">\(localized("댓글이 없습니다."))</p>" : list)
         </body></html>
         """
         return Page(html: html, bodies: bodies)
     }
+
+    /// As a literal of the script.
+    private static let noDescription = String(decoding: (try? JSONEncoder().encode(localized("설명이 없습니다."))) ?? Data("''".utf8), as: UTF8.self)
 
     /// Run by the app with `bodies` and `focus` (a comment ID or null) once the page has loaded.
     public static let fillScript = """
@@ -146,7 +150,7 @@ public enum IssuePage {
       }
       if (!description.childElementCount && !document.querySelector('.description > .empty')) {
         const note = document.createElement('p');
-        note.className = 'empty'; note.textContent = '설명이 없습니다.'; description.append(note);
+        note.className = 'empty'; note.textContent = \(noDescription); description.append(note);
       }
     }
     if (focus) document.getElementById('comment-' + focus)?.scrollIntoView({ block: 'center' });
@@ -179,7 +183,7 @@ public enum IssuePage {
 
     private static let cssHash = "sha256-" + Data(SHA256.hash(data: Data(css.utf8))).base64EncodedString()
 
-    private static func format(_ date: Date, _ style: Date.FormatStyle) -> String { date.formatted(style.locale(Locale(identifier: "ko_KR"))) }
+    private static func format(_ date: Date, _ style: Date.FormatStyle) -> String { date.formatted(style.locale(AppLanguage.locale)) }
 
     /// The year only when it isn't this one.
     private static func dayStyle(_ date: Date, _ now: Date) -> Date.FormatStyle {

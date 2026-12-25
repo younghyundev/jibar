@@ -51,7 +51,7 @@ struct Sidebar: View {
                     if model.isRefreshing || model.isLoadingWork {
                         ProgressView().controlSize(.small).frame(width: 32, height: 28).accessibilityLabel("새로고침하는 중")
                     } else {
-                        IconButton(name: "새로고침 (⌘R)", icon: "arrow.clockwise", action: session.reload)
+                        IconButton(name: localized("새로고침 (⌘R)"), icon: "arrow.clockwise", action: session.reload)
                     }
                 }
                 .padding(.leading, 10).padding(.trailing, 6).padding(.bottom, 8)
@@ -69,7 +69,7 @@ struct Sidebar: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // Failed after the issue was left.
             ForEach(model.failedElsewhere, id: \.self) { key in
-                Button { model.openIssue(IssueLink(key: key)) } label: { NoteBar(text: "\(key): 변경이 저장되지 않았을 수 있습니다. 눌러서 확인하세요.") }.buttonStyle(.plain)
+                Button { model.openIssue(IssueLink(key: key)) } label: { NoteBar(text: localized("\(key): 변경이 저장되지 않았을 수 있습니다. 눌러서 확인하세요.")) }.buttonStyle(.plain)
             }
         }
         .onChange(of: session.findRequests) { isSearchFocused = true }
@@ -193,11 +193,11 @@ struct DetailView: View {
         .onChange(of: session.finder.requests) { showsInstead = false }
         .onChange(of: session.detailsRequests) { if model.open?.issue != nil { toggleDetails() } }
         .confirmationDialog("이 댓글을 지울까요?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }), presenting: doomed) { id in
-            Button("지우기", role: .destructive) { Task { await model.deleteComment(id) } }
+            Button("댓글 지우기", role: .destructive) { Task { await model.deleteComment(id) } }
             Button("취소", role: .cancel) {}
         } message: { id in
             let replies = model.replyCount(id)
-            Text((replies > 0 ? "답글 \(replies)개가 달려 있습니다. " : "") + "Jira에서도 지워지며 되돌릴 수 없습니다.")
+            Text((replies > 0 ? localized("답글 \(replies)개가 달려 있습니다. ") : "") + localized("Jira에서도 지워지며 되돌릴 수 없습니다."))
         }
             .toolbar {
                 ToolbarItemGroup(placement: .navigation) {
@@ -331,8 +331,7 @@ func openInBrowser(_ url: URL) {
 }
 
 func shortTime(_ date: Date) -> String {
-    let korean = Locale(identifier: "ko_KR")
-    return Calendar.current.isDateInToday(date)
-        ? date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: korean))
-        : date.formatted(Date.FormatStyle(locale: korean).month().day())
+    Calendar.current.isDateInToday(date)
+        ? date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: AppLanguage.locale))
+        : date.formatted(Date.FormatStyle(locale: AppLanguage.locale).month().day())
 }

@@ -63,7 +63,7 @@ struct IssueWebView: NSViewRepresentable {
             for action in parent?.menu(id) ?? [] {
                 let item = NSMenuItem(title: action.title, action: #selector(choose), keyEquivalent: "")
                 item.target = self; item.representedObject = action
-                if case .editOnWeb = action { item.toolTip = "앱에서 고치면 서식이 사라지는 댓글입니다" }
+                if case .editOnWeb = action { item.toolTip = localized("앱에서 고치면 서식이 사라지는 댓글입니다") }
                 if case .delete = action { menu.addItem(.separator()) }
                 menu.addItem(item)
             }
@@ -86,7 +86,7 @@ struct IssueWebView: NSViewRepresentable {
                 parent.finder.pageChanged()
                 guard case .failure = result else { return }
                 self?.failed = true
-                webView.loadHTMLString("<p>본문을 표시하지 못했습니다. 브라우저에서 열어 보세요.</p>", baseURL: parent.client.site.url)
+                webView.loadHTMLString(localized("<p>본문을 표시하지 못했습니다. 브라우저에서 열어 보세요.</p>"), baseURL: parent.client.site.url)
             }
         }
 
@@ -124,13 +124,13 @@ private extension IssuePage.Action {
     /// In the menu.
     var title: String {
         switch self {
-        case .reply: "답글"
-        case .menu: "더 보기"
-        case .react: "웹에서 이모지 달기"
-        case .edit: "수정"
-        case .editOnWeb: "웹에서 수정"
-        case .delete: "삭제…"
-        case .showOnWeb: "브라우저에서 열기"
+        case .reply: localized("답글")
+        case .menu: localized("더 보기")
+        case .react: localized("웹에서 이모지 달기")
+        case .edit: localized("수정")
+        case .editOnWeb: localized("웹에서 수정")
+        case .delete: localized("삭제…")
+        case .showOnWeb: localized("브라우저에서 열기")
         }
     }
 }

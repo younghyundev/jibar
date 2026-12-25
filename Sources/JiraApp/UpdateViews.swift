@@ -7,8 +7,8 @@ struct UpdateNote: View {
 
     var body: some View {
         switch session.updater.state {
-        case .ready(let version): row("Jibar \(version) 업데이트가 준비됐습니다") { Button("다시 시작", action: session.restartToUpdate).help("Jibar를 다시 시작해 업데이트") }
-        case .available(let version): row("Jibar \(version)이 나왔습니다") { Button("받기") { openInBrowser(Updater.page) }.help("웹에서 받기") }
+        case .ready(let version): row(localized("Jibar \(version) 업데이트가 준비됐습니다")) { Button("다시 시작", action: session.restartToUpdate).help("Jibar를 다시 시작해 업데이트") }
+        case .available(let version): row(localized("Jibar \(version)이 나왔습니다")) { Button("받기") { openInBrowser(Updater.page) }.help("웹에서 받기") }
         default: EmptyView()
         }
     }

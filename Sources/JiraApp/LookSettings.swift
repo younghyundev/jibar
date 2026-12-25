@@ -1,3 +1,4 @@
+import JiraCore
 import SwiftUI
 
 /// What stands next to the dinosaur in the menu bar while there is something unread.
@@ -9,9 +10,9 @@ enum UnreadMark: String, CaseIterable {
 
     var name: String {
         switch self {
-        case .count: "숫자"
-        case .dot: "점"
-        case .none: "표시 안 함"
+        case .count: localized("숫자")
+        case .dot: localized("점")
+        case .none: localized("표시 안 함")
         }
     }
 }
@@ -24,7 +25,7 @@ struct LookSettings: View {
     var body: some View {
         Form {
             Section("테마") {
-                Tiles(name: "테마", choices: Theme.allCases, title: \.name, chosen: $theme) { ThemePicture(theme: $0) }
+                Tiles(name: localized("테마"), choices: Theme.allCases, title: \.name, chosen: $theme) { ThemePicture(theme: $0) }
                     .onChange(of: theme) { theme.apply() }
             }
             Section("글자 크기") {
@@ -45,7 +46,7 @@ struct LookSettings: View {
                 .frame(height: 68, alignment: .topLeading)
             }
             Section("메뉴 막대의 안 읽은 알림") {
-                Tiles(name: "메뉴 막대의 안 읽은 알림", choices: UnreadMark.allCases, title: \.name, chosen: $mark) { MarkPicture(mark: $0) }
+                Tiles(name: localized("메뉴 막대의 안 읽은 알림"), choices: UnreadMark.allCases, title: \.name, chosen: $mark) { MarkPicture(mark: $0) }
             }
         }
         .settingsPane()

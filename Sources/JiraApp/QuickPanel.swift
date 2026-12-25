@@ -18,7 +18,7 @@ final class QuickPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         isOpaque = false; backgroundColor = .clear; hasShadow = true
         isReleasedWhenClosed = false; hidesOnDeactivate = false; animationBehavior = .utilityWindow
-        title = "이슈 찾기"
+        title = localized("이슈 찾기")
         contentView = NSHostingView(rootView: QuickSearchView(search: search, width: Self.width, choose: { [weak self] in self?.choose() }, command: { [weak self] in self?.handle($0) ?? false }, resized: { [weak self] in self?.resize(to: $0) }))
     }
 
@@ -82,9 +82,9 @@ private struct QuickField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = Field()
         field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
-        field.font = .systemFont(ofSize: 24); field.placeholderString = "티켓 번호나 제목"
+        field.font = .systemFont(ofSize: 24); field.placeholderString = localized("티켓 번호나 제목")
         field.usesSingleLineMode = true; field.cell?.isScrollable = true; field.cell?.wraps = false
-        field.setAccessibilityLabel("이슈 찾기")
+        field.setAccessibilityLabel(localized("이슈 찾기"))
         field.delegate = context.coordinator
         context.coordinator.watch(field)
         return field
@@ -151,7 +151,7 @@ private struct QuickSearchView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(search.shown.enumerated()), id: \.element.id) { index, hit in
                         let branch = search.isEmpty && index < search.branches.count ? search.branches[index].branch : nil
-                        if search.isEmpty, index == 0 || index == search.current.count { header(index == search.current.count ? "최근 본 티켓" : branch == nil ? "진행 중인 내 작업" : "작업 중인 브랜치") }
+                        if search.isEmpty, index == 0 || index == search.current.count { header(index == search.current.count ? localized("최근 본 티켓") : branch == nil ? localized("진행 중인 내 작업") : localized("작업 중인 브랜치")) }
                         Button { search.choose(index); choose() } label: { QuickRow(hit: hit, branch: branch, isChosen: index == search.place) }.buttonStyle(.plain)
                     }
                 }
@@ -173,9 +173,9 @@ private struct QuickSearchView: View {
 
     private var note: String? {
         if search.isEmpty, !search.needsLogin { return nil }
-        if search.needsLogin { return "로그인이 필요합니다. Return을 누르면 앱이 열립니다." }
+        if search.needsLogin { return localized("로그인이 필요합니다. Return을 누르면 앱이 열립니다.") }
         if search.isWaiting { return nil }
-        return search.error ?? (search.hits.isEmpty ? "찾은 이슈가 없습니다. 번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다." : nil)
+        return search.error ?? (search.hits.isEmpty ? localized("찾은 이슈가 없습니다. 번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다.") : nil)
     }
 }
 

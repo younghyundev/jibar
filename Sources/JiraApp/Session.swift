@@ -25,7 +25,7 @@ final class Session {
     private(set) var detailsRequests = 0
     let finder = PageFinder()
     let versionText = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    static let helpPage = URL(string: "https://github.com/younghyundev/jibar#readme")!
+    static let helpPage = URL(string: "https://github.com/younghyundev/jibar" + (AppLanguage.running == .english ? "/blob/main/README.en.md" : "#readme"))!
     static let updatesKey = "updatesAutomatically"
     static var updatesItself: Bool { UserDefaults.standard.object(forKey: updatesKey) as? Bool ?? true }
     private static let updateInterval = Duration.seconds(6 * 60 * 60)
@@ -97,15 +97,15 @@ final class Session {
 
     /// Checks the login with Jira before saving it. Returns what went wrong, or nil.
     func logIn(site text: String, email: String, token: String) async -> String? {
-        guard !(transport is DemoTransport) else { return "데모에서는 로그인할 수 없습니다." }
-        guard let site = Site(text) else { return "사이트는 회사이름.atlassian.net 형식으로 입력하세요." }
+        guard !(transport is DemoTransport) else { return localized("데모에서는 로그인할 수 없습니다.") }
+        guard let site = Site(text) else { return localized("사이트는 회사이름.atlassian.net 형식으로 입력하세요.") }
         let credentials = Credentials(email: email.trimmingCharacters(in: .whitespacesAndNewlines),
                                       token: token.trimmingCharacters(in: .whitespacesAndNewlines))
         let client = JiraClient(site: site, credentials: credentials, transport: transport)
         do { try await client.checkLogin() } catch { return error.localizedDescription }
         // Given up while Jira was asked.
         guard !Task.isCancelled else { return nil }
-        guard await Task.detached(operation: { Keychain.save(credentials) }).value else { return "키체인에 저장하지 못했습니다." }
+        guard await Task.detached(operation: { Keychain.save(credentials) }).value else { return localized("키체인에 저장하지 못했습니다.") }
         UserDefaults.standard.set(site.host, forKey: Self.siteKey)
         UserDefaults.standard.set(credentials.email, forKey: Self.emailKey)
         finder.reset()
@@ -189,21 +189,32 @@ final class Session {
         Task { await updater.check() }
     }
 
-    private func tellOfFailure() {
+    private func tellOfFailure(_ title: String, _ text: String) {
         updateWindow?.close()
         let alert = NSAlert()
-        alert.messageText = "업데이트를 설치하지 못했습니다"
-        alert.informativeText = "설정의 일반 탭에서 업데이트 상태를 확인하세요."
+        alert.messageText = title
+        alert.informativeText = text
         NSApp.activate()
         alert.runModal()
     }
 
     func restartToUpdate() {
+        restart(after: updater.install) {
+            tellOfFailure(localized("업데이트를 설치하지 못했습니다"), localized("설정의 일반 탭에서 업데이트 상태를 확인하세요."))
+        }
+    }
+
+    /// The language is fixed when the app starts.
+    func restartForLanguage() {
+        restart(after: { true }) { tellOfFailure(localized("다시 시작하지 못했습니다"), localized("Jibar를 종료한 뒤 다시 여세요.")) }
+    }
+
+    private func restart(after prepare: () -> Bool, failed: () -> Void) {
         if model.hasDrafts {
             let alert = NSAlert()
-            alert.messageText = "쓰던 댓글이 있습니다"
-            alert.informativeText = "지금 다시 시작하면 보내지 않은 댓글이 사라집니다."
-            alert.addButton(withTitle: "취소"); alert.addButton(withTitle: "다시 시작").hasDestructiveAction = true
+            alert.messageText = localized("쓰던 댓글이 있습니다")
+            alert.informativeText = localized("지금 다시 시작하면 보내지 않은 댓글이 사라집니다.")
+            alert.addButton(withTitle: localized("취소")); alert.addButton(withTitle: localized("다시 시작")).hasDestructiveAction = true
             NSApp.activate()
             guard alert.runModal() == .alertSecondButtonReturn else { return }
         }
@@ -211,10 +222,10 @@ final class Session {
         let opener = Process()
         opener.executableURL = URL(filePath: "/bin/sh")
         opener.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh", "\(ProcessInfo.processInfo.processIdentifier)", Bundle.main.bundlePath]
-        guard (try? opener.run()) != nil else { return tellOfFailure() }
-        guard updater.install() else {
+        guard (try? opener.run()) != nil else { return failed() }
+        guard prepare() else {
             opener.terminate()
-            return tellOfFailure()
+            return failed()
         }
         NSApp.terminate(nil)
     }
@@ -253,10 +264,10 @@ final class Session {
 
     /// Returns what went wrong, or nil. The one before stays when the new one is refused.
     func change(to new: Shortcut?) -> String? {
-        if let new, new.isTakenBySystem { return "\(new.text)는 macOS가 쓰는 단축키입니다. 다른 것을 고르세요." }
+        if let new, new.isTakenBySystem { return localized("\(new.text)는 macOS가 쓰는 단축키입니다. 다른 것을 고르세요.") }
         guard HotKey.shared.use(new) else {
             resumeHotKey()
-            return "\(new?.text ?? "") 단축키를 쓸 수 없습니다. 다른 것을 누르세요."
+            return localized("\(new?.text ?? "") 단축키를 쓸 수 없습니다. 다른 것을 누르세요.")
         }
         hotKeyFailed = false; shortcut = new; HotKey.saved = new
         return nil
@@ -297,7 +308,7 @@ final class Session {
     /// Returns what went wrong, or nil.
     func sendTestAlert() async -> String? {
         let content = UNMutableNotificationContent()
-        content.show(BannerStyle.sample(actor: nil, message: "시험 알림입니다", title: "여기에 티켓 제목이 나옵니다", excerpt: "여기에 댓글 내용이 나옵니다"), as: Alerts.style)
+        content.show(BannerStyle.sample(actor: nil, message: localized("시험 알림입니다"), title: localized("여기에 티켓 제목이 나옵니다"), excerpt: localized("여기에 댓글 내용이 나옵니다")), as: Alerts.style)
         content.sound = Alerts.sound
         do { try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: content, trigger: nil)) } catch { return error.localizedDescription }
         return nil
@@ -315,7 +326,7 @@ final class Session {
         }
         guard notices.count > Self.bannerLimit else { return }
         let content = UNMutableNotificationContent()
-        content.title = "새 알림이 \(notices.count - Self.bannerLimit)개 더 있습니다"
+        content.title = localized("새 알림이 \(notices.count - Self.bannerLimit)개 더 있습니다")
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "more", content: content, trigger: nil))
     }
 }

@@ -78,11 +78,11 @@ struct LoginView: View {
 
     private var fields: some View {
         VStack(spacing: 0) {
-            row("사이트", .site) { TextField("사이트", text: $site, prompt: Text(verbatim: "회사이름.atlassian.net")).focused($focus, equals: .site) }
+            row(localized("사이트"), .site) { TextField("사이트", text: $site, prompt: Text(verbatim: localized("회사이름.atlassian.net"))).focused($focus, equals: .site) }
             line
-            row("이메일", .email) { TextField("이메일", text: $email, prompt: Text("Atlassian 계정 이메일")).focused($focus, equals: .email) }
+            row(localized("이메일"), .email) { TextField("이메일", text: $email, prompt: Text("Atlassian 계정 이메일")).focused($focus, equals: .email) }
             line
-            row("API 토큰", .token) {
+            row(localized("API 토큰"), .token) {
                 SecureField("API 토큰", text: $token, prompt: Text("붙여 넣기")).focused($focus, equals: .token)
                 Button("만들기") { showsSteps.toggle() }.controlSize(.small).help("API 토큰 만드는 방법")
                     // The settings window can't scroll, so it must not grow.
@@ -97,9 +97,9 @@ struct LoginView: View {
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: 8) {
-            step(1, "Atlassian에서 「API 토큰 만들기」를 누릅니다. 범위를 지정하는 토큰은 쓸 수 없습니다.")
-            step(2, "이름을 적고 만료일을 골라 만듭니다.")
-            step(3, "토큰을 복사해 위에 붙여 넣습니다.")
+            step(1, localized("Atlassian에서 「API 토큰 만들기」를 누릅니다. 범위를 지정하는 토큰은 쓸 수 없습니다."))
+            step(2, localized("이름을 적고 만료일을 골라 만듭니다."))
+            step(3, localized("토큰을 복사해 위에 붙여 넣습니다."))
             Link(destination: Self.tokenPage) { Label("Atlassian 열기", systemImage: "arrow.up.right") }
                 .buttonStyle(.bordered).padding(.top, 4)
         }

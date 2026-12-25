@@ -402,7 +402,7 @@ public final class AppModel {
         } catch {
             guard session == self.session else { return }
             setRead(false, Set(left))
-            listError = "읽음으로 바꾸지 못했습니다. \(error.localizedDescription)"
+            listError = localized("읽음으로 바꾸지 못했습니다. \(error.localizedDescription)")
         }
     }
 
@@ -443,14 +443,14 @@ public final class AppModel {
                 left.removeFirst(batch.count)
             }
             // They may have come after the button was pressed.
-            if undated > 0 { throw JiraError.api("온 때를 알 수 없는 \(undated)개는 안 읽음으로 두었습니다.") }
+            if undated > 0 { throw JiraError.api(localized("온 때를 알 수 없는 \(undated)개는 안 읽음으로 두었습니다.")) }
         } catch {
             guard session == self.session else { return }
             if case JiraError.rateLimited(let wait) = error { quietUntil = Date.now.addingTimeInterval(wait) }
             failure = error
         }
         await refresh()
-        if session == self.session, let failure { listError = "모두 읽음으로 바꾸지 못했습니다. \(failure.localizedDescription)" }
+        if session == self.session, let failure { listError = localized("모두 읽음으로 바꾸지 못했습니다. \(failure.localizedDescription)") }
     }
 
     private func setRead(_ isRead: Bool, _ ids: Set<Notice.ID>) {
@@ -652,7 +652,7 @@ public final class AppModel {
             // Not "failed": it may have been saved.
             editErrors[slot] = JiraError.unconfirmed.localizedDescription
         } catch {
-            editErrors[slot] = "바꾸지 못했습니다. \(error.localizedDescription)"
+            editErrors[slot] = localized("바꾸지 못했습니다. \(error.localizedDescription)")
         }
         guard self.client?.account == account else { return }
         // Jira's key differs from the link's when the issue has moved to another project.
@@ -720,7 +720,7 @@ public final class AppModel {
         wantsFocus = true
         // Written for one comment, perhaps one that only some may read, it must not turn into an answer to another.
         if let old = replies[base], old.parentID != root, drafts[base] != nil {
-            sendErrors[base] = "다른 댓글에 쓰던 답글이 있습니다. 보내거나 취소한 뒤 다시 누르세요."
+            sendErrors[base] = localized("다른 댓글에 쓰던 답글이 있습니다. 보내거나 취소한 뒤 다시 누르세요.")
             return
         }
         replies[base] = Reply(parentID: CommentThread.root(of: comment, in: comments), author: comment.author, avatar: comment.avatar)
@@ -776,7 +776,7 @@ public final class AppModel {
         guard !isBusy(slot), !isBusy(base) else { return }
         // Without its comment the reply would go out as a new one, perhaps to more people.
         if replies[base]?.parentID == id, drafts[base] != nil {
-            sendErrors[self.slot(key)] = "이 댓글에 쓰던 답글이 있습니다. 답글을 보내거나 취소한 뒤 지우세요."
+            sendErrors[self.slot(key)] = localized("이 댓글에 쓰던 답글이 있습니다. 답글을 보내거나 취소한 뒤 지우세요.")
             return
         }
         deleting.insert(slot)
@@ -787,7 +787,7 @@ public final class AppModel {
             if editing[base] == id { editing[base] = nil }
             if replies[base]?.parentID == id { replies[base] = nil }
             sendErrors[base] = nil
-        } catch { sendErrors[editing[base] == nil ? base : CommentSlot(account: base.account, key: key, comment: editing[base])] = "댓글을 지우지 못했습니다. " + error.localizedDescription }
+        } catch { sendErrors[editing[base] == nil ? base : CommentSlot(account: base.account, key: key, comment: editing[base])] = localized("댓글을 지우지 못했습니다. ") + error.localizedDescription }
         if self.client?.account == base.account, open?.link.key == key { reloadIssue() }
     }
 
@@ -835,7 +835,7 @@ public final class AppModel {
             }
             let posted = try await client.addComment(text, to: key, mentions: mentions[slot] ?? Mentions(), parentID: reply?.parentID)
             drafts[slot] = nil; mentions[slot] = nil; mentionHistory[slot] = nil; replies[slot] = nil
-            if let reply, posted.parentID != reply.parentID { sendErrors[slot] = "올라갔지만 Jira가 답글이 아닌 새 댓글로 저장했습니다." }
+            if let reply, posted.parentID != reply.parentID { sendErrors[slot] = localized("올라갔지만 Jira가 답글이 아닌 새 댓글로 저장했습니다.") }
             if self.client?.account == slot.account, open?.link.key == key { open?.focus = posted.id; reloadIssue() }
         } catch {
             sendErrors[slot] = error.localizedDescription

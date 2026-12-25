@@ -1,3 +1,4 @@
+import JiraCore
 import AppKit
 
 /// The look of every window. The dinosaur keeps the menu bar's own.
@@ -9,9 +10,9 @@ enum Theme: String, CaseIterable {
 
     var name: String {
         switch self {
-        case .system: "시스템 설정"
-        case .light: "라이트"
-        case .dark: "다크"
+        case .system: localized("시스템 설정")
+        case .light: localized("라이트")
+        case .dark: localized("다크")
         }
     }
 

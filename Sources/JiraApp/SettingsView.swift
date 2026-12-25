@@ -50,6 +50,7 @@ struct GeneralSettings: View {
                 }
                 if let startError { Text(startError).font(.callout).foregroundStyle(.red) }
             }
+            LanguageSettings(session: session)
             UpdateSettings(session: session)
             Section("계정") {
                 if session.model.phase == .ready, !showsLogin {
@@ -104,13 +105,13 @@ struct AlertSettings: View {
             Section("배너 형식") {
                 BannerStyles(chosen: $style).disabled(!wantsBanners)
                 LabeledContent("이 형식으로 시험 알림") {
-                    Button("보내기") { Task { testResult = await session.sendTestAlert() ?? "보냈습니다. 배너가 안 보이면 집중 모드를 확인하세요." } }.disabled(session.alerts != .on)
+                    Button("보내기") { Task { testResult = await session.sendTestAlert() ?? localized("보냈습니다. 배너가 안 보이면 집중 모드를 확인하세요.") } }.disabled(session.alerts != .on)
                 }
                 if let testResult { Text(testResult).font(.callout).foregroundStyle(.secondary) }
             }
             Section {
                 ForEach(NoticeKind.allCases, id: \.self) { MuteToggle(name: $0.name, key: Alerts.mutedKey($0)) }
-                MuteToggle(name: "지켜보기만 하는 이슈의 알림", key: Alerts.mutesWatchingKey)
+                MuteToggle(name: localized("지켜보기만 하는 이슈의 알림"), key: Alerts.mutesWatchingKey)
             } header: { Text("배너로 받을 알림") } footer: {
                 Text("끈 알림도 목록에는 나옵니다. 나를 멘션한 알림은 지켜보기만 하는 이슈여도 옵니다.").font(.callout).foregroundStyle(.secondary)
             }
@@ -150,12 +151,12 @@ private struct MuteToggle: View {
 private extension NoticeKind {
     var name: String {
         switch self {
-        case .mention: "나를 멘션"
-        case .comment: "댓글"
-        case .assignment: "담당자 지정"
-        case .change: "상태와 내용 변경"
-        case .reaction: "이모지 반응"
-        case .other: "그 밖 (새 이슈, 기한 등)"
+        case .mention: localized("나를 멘션")
+        case .comment: localized("댓글")
+        case .assignment: localized("담당자 지정")
+        case .change: localized("상태와 내용 변경")
+        case .reaction: localized("이모지 반응")
+        case .other: localized("그 밖 (새 이슈, 기한 등)")
         }
     }
 }

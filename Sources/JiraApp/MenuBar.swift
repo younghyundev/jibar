@@ -32,7 +32,7 @@ final class MenuBar: NSObject {
             Task { @MainActor in self?.showCount() }
         }
         showMark()
-        item.button?.setAccessibilityLabel(count.map { "Jibar, 안 읽은 알림 \($0)개" } ?? "Jibar")
+        item.button?.setAccessibilityLabel(count.map { localized("Jibar, 안 읽은 알림 \($0)개") } ?? "Jibar")
         NSApp.dockTile.badgeLabel = count
     }
 

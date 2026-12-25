@@ -91,7 +91,7 @@ struct DocumentWriter {
         case "taskList": return "<div class=\"tasks\">\(try children(node, depth))</div>"
         case "taskItem", "blockTaskItem":
             let isDone = attrs["state"] as? String == "DONE"
-            return "<div class=\"task\(isDone ? " done" : "")\"><span class=\"box\" role=\"img\" aria-label=\"\(isDone ? "완료" : "미완료")\"></span><div>\(try children(node, depth))</div></div>"
+            return "<div class=\"task\(isDone ? " done" : "")\"><span class=\"box\" role=\"img\" aria-label=\"\(isDone ? localized("완료") : localized("미완료"))\"></span><div>\(try children(node, depth))</div></div>"
         case "decisionList": return try children(node, depth)
         case "decisionItem": return "<div class=\"decision\"><span class=\"mark\">⤷</span><div>\(try children(node, depth))</div></div>"
         case "blockquote": return "<blockquote>\(try children(node, depth))</blockquote>"
@@ -107,7 +107,7 @@ struct DocumentWriter {
             let icon = kinds[kind].map { "<span class=\"mark\">\($0)</span>" } ?? (attrs["panelIconText"] is String ? "<span class=\"emoji\">\(text("panelIconText"))</span>" : "")
             return "<div class=\"panel \(kinds[kind] == nil ? "custom" : kind)\"\(color)>\(icon)<div>\(try children(node, depth))</div></div>"
         case "expand", "nestedExpand":
-            return "<details><summary>\(attrs["title"] as? String == "" || attrs["title"] == nil ? "펼쳐 보기" : text("title"))</summary><div>\(try children(node, depth))</div></details>"
+            return "<details><summary>\(attrs["title"] as? String == "" || attrs["title"] == nil ? localized("펼쳐 보기") : text("title"))</summary><div>\(try children(node, depth))</div></details>"
         case "layoutSection": return "<div class=\"columns\">\(try children(node, depth))</div>"
         case "layoutColumn": return "<div style=\"flex:\(min(max(number("width") ?? 50, 1), 100)) 1 0\">\(try children(node, depth))</div>"
 
@@ -150,7 +150,7 @@ struct DocumentWriter {
     private func file(_ file: Attachment, inline: Bool) -> String {
         let name = HTML.escape(file.name)
         if file.isImage, !inline { return "<img alt=\"\(name)\" src=\"\(IssuePage.imageScheme)://\(site.host)/\(file.path)\">" }
-        return "<a class=\"file\" href=\"https://\(site.host)/\(file.path)\">\(name.isEmpty ? "첨부 파일" : name)</a>"
+        return "<a class=\"file\" href=\"https://\(site.host)/\(file.path)\">\(name.isEmpty ? localized("첨부 파일") : name)</a>"
     }
 
     private func card(_ attrs: Node) throws -> String {
@@ -239,7 +239,7 @@ struct DocumentWriter {
     }
 
     private static func day(_ date: Date) -> String {
-        var style = Date.FormatStyle(date: .long, time: .omitted, locale: Locale(identifier: "ko_KR"))
+        var style = Date.FormatStyle(date: .long, time: .omitted, locale: AppLanguage.locale)
         style.timeZone = .gmt
         return date.formatted(style)
     }

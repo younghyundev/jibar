@@ -8,7 +8,7 @@ struct MenuTabs: View {
     @AppStorage(Zoom.key) private var zoom = 1.0
 
     var body: some View {
-        HStack(spacing: 2) { part(.notices, "알림", count: unread); part(.work, "내 작업") }
+        HStack(spacing: 2) { part(.notices, localized("알림"), count: unread); part(.work, localized("내 작업")) }
             .padding(2).background(.primary.opacity(0.07), in: .rect(cornerRadius: 8))
             .accessibilityRepresentation { TabPicker(tab: $tab, unread: unread) }
     }
@@ -168,7 +168,7 @@ private struct CardButton<Label: View>: View {
 }
 
 extension Deadline {
-    var text: String { daysLeft == 0 ? "오늘까지" : daysLeft > 0 ? "\(daysLeft)일 남음" : "\(-daysLeft)일 지남" }
+    var text: String { daysLeft == 0 ? localized("오늘까지") : daysLeft > 0 ? localized("\(daysLeft)일 남음") : localized("\(-daysLeft)일 지남") }
 }
 
 /// Within the hour as minutes, then as the time of today, then as the day.
@@ -176,8 +176,8 @@ func recentTime(_ date: Date, now: Date = .now) -> String {
     let minutes = Int(now.timeIntervalSince(date) / 60)
     return switch minutes {
     case ..<0: shortTime(date)
-    case 0: "방금"
-    case 1..<60: "\(minutes)분 전"
-    default: Calendar.current.isDateInYesterday(date) ? "어제" : shortTime(date)
+    case 0: localized("방금")
+    case 1..<60: localized("\(minutes)분 전")
+    default: Calendar.current.isDateInYesterday(date) ? localized("어제") : shortTime(date)
     }
 }

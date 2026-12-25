@@ -47,7 +47,7 @@ struct NoticeList: View {
             if model.notices.isEmpty, model.listError == nil { Text(model.hasLooked ? "알림이 없습니다" : "알림을 불러오는 중…").foregroundStyle(.secondary) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let text = model.listError ?? (model.usesFallback ? "알림함을 읽지 못해 최근에 바뀐 내 이슈를 보여 줍니다. 일부 알림은 빠질 수 있습니다." : nil) {
+            if let text = model.listError ?? (model.usesFallback ? localized("알림함을 읽지 못해 최근에 바뀐 내 이슈를 보여 줍니다. 일부 알림은 빠질 수 있습니다.") : nil) {
                 NoteBar(text: text).padding(.bottom, 8)
             }
         }

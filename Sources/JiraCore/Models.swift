@@ -107,17 +107,17 @@ public enum JiraError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .unauthorized: "로그인할 수 없습니다. API 토큰이 만료됐거나 이메일이 다릅니다."
-        case .forbidden: "이 내용을 볼 권한이 없습니다."
-        case .notFound: "이슈를 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다."
-        case .rateLimited: "요청이 많아 Jira가 잠시 막았습니다. 조금 뒤에 다시 시도합니다."
-        case .server(let status): "Jira 서버 오류입니다. (\(status))"
-        case .api(let message): "Jira가 요청을 거절했습니다. \(message)"
-        case .network(let message): "연결할 수 없습니다. \(message)"
-        case .badResponse: "Jira 응답을 읽을 수 없습니다."
-        case .changedMeanwhile: "그사이 다른 사람이 이 항목을 바꿨습니다. 지금 값을 확인하고 다시 고르세요."
+        case .unauthorized: localized("로그인할 수 없습니다. API 토큰이 만료됐거나 이메일이 다릅니다.")
+        case .forbidden: localized("이 내용을 볼 권한이 없습니다.")
+        case .notFound: localized("이슈를 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다.")
+        case .rateLimited: localized("요청이 많아 Jira가 잠시 막았습니다. 조금 뒤에 다시 시도합니다.")
+        case .server(let status): localized("Jira 서버 오류입니다. (\(status))")
+        case .api(let message): localized("Jira가 요청을 거절했습니다. \(message)")
+        case .network(let message): localized("연결할 수 없습니다. \(message)")
+        case .badResponse: localized("Jira 응답을 읽을 수 없습니다.")
+        case .changedMeanwhile: localized("그사이 다른 사람이 이 항목을 바꿨습니다. 지금 값을 확인하고 다시 고르세요.")
         case .comment(let message): message
-        case .unconfirmed: "저장됐는지 확인하지 못했습니다. 새로고침해서 확인한 뒤 다시 시도하세요."
+        case .unconfirmed: localized("저장됐는지 확인하지 못했습니다. 새로고침해서 확인한 뒤 다시 시도하세요.")
         }
     }
 }

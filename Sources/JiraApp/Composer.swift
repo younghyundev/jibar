@@ -242,7 +242,7 @@ private struct CommentEditor: NSViewRepresentable {
         view.isRichText = false; view.allowsUndo = true; view.drawsBackground = false
         view.isAutomaticQuoteSubstitutionEnabled = false; view.isAutomaticDashSubstitutionEnabled = false
         view.textContainerInset = NSSize(width: 8, height: 10)
-        view.setAccessibilityLabel("댓글")
+        view.setAccessibilityLabel(localized("댓글 쓰기"))
         view.string = text
         view.textColor = .textColor
         view.textStorage?.delegate = context.coordinator

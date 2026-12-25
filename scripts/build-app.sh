@@ -16,7 +16,8 @@ esac
 "${build[@]}"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp Resources/AppIcon.icns "$app/Contents/Resources/"
+cp -R Resources/AppIcon.icns Resources/en.lproj "$app/Contents/Resources/"
+scripts/write-korean.py "$app/Contents/Resources"
 cp "$("${build[@]}" --show-bin-path)/JiraApp" "$app/Contents/MacOS/JiraApp"
 # Debug symbols name the folders of the Mac it was built on, its user's name among them.
 if [[ "$release" == true ]]; then strip -S -x "$app/Contents/MacOS/JiraApp"; fi
@@ -32,7 +33,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>
-<key>CFBundleDevelopmentRegion</key><string>ko</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>NSHumanReadableCopyright</key><string>Unofficial app. Not affiliated with Atlassian.</string>
 <key>JibarRelease</key><$release/>
 <key>LSMinimumSystemVersion</key><string>15.0</string>

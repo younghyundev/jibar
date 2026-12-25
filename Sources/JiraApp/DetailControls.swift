@@ -26,7 +26,7 @@ struct DetailName: View {
 extension View {
     /// Read out as one value with its name, where there is no button that says it.
     func spoken(_ name: String, _ value: String?) -> some View {
-        accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(value ?? "없음")
+        accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(value ?? localized("없음"))
     }
 }
 
@@ -49,7 +49,7 @@ struct ControlStyle: ButtonStyle {
 struct DetailValue: View {
     let text: String?
     /// Stands for a value that is not there: what a click does, if it does anything.
-    var missing = "없음"
+    var missing = localized("없음")
     var person: Choice?
     var isPerson = false
     let canEdit: Bool

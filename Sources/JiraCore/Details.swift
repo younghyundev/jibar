@@ -17,7 +17,7 @@ public struct Choice: Hashable, Sendable, Identifiable {
 
     /// Tells this person from others of the same name in a list.
     public func note(among others: [Choice]) -> String? {
-        others.contains { $0.id != id && $0.name == name } ? email ?? "계정 …\(id.suffix(4))" : nil
+        others.contains { $0.id != id && $0.name == name } ? email ?? localized("계정 …\(String(id.suffix(4)))") : nil
     }
 }
 
@@ -160,7 +160,7 @@ extension Details {
 
     static func person(_ value: Any?) -> Choice? {
         guard let item = value as? Object, let id = item["accountId"] as? String else { return nil }
-        return Choice(id: id, name: item["displayName"] as? String ?? "알 수 없는 사용자",
+        return Choice(id: id, name: item["displayName"] as? String ?? localized("알 수 없는 사용자"),
                       avatar: AvatarURL.make((item["avatarUrls"] as? Object)?["48x48"] as? String), email: item["emailAddress"] as? String)
     }
 

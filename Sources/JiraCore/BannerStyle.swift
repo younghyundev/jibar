@@ -12,7 +12,7 @@ public enum BannerStyle: String, CaseIterable, Sendable {
     }
 
     public func text(for notice: Notice) -> Text {
-        guard self != .hidden else { return Text(title: "Jibar", subtitle: "", body: "새 알림이 있습니다") }
+        guard self != .hidden else { return Text(title: "Jibar", subtitle: "", body: localized("새 알림이 있습니다")) }
         return Text(title: [notice.actor, notice.message].compactMap { $0 }.joined(separator: " "), subtitle: notice.title,
                     body: self == .full ? notice.excerpt ?? "" : "")
     }

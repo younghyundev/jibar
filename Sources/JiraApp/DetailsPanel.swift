@@ -30,11 +30,11 @@ struct DetailsPanel: View {
     }
 
     @ViewBuilder private var people: some View {
-        person("담당자", details.assignee, canEdit: canEdit(.assignee)) { close in
+        person(localized("담당자"), details.assignee, canEdit: canEdit(.assignee)) { close in
             PersonPicker(chosen: details.assignee, allowsNone: true, find: { try await model.people($0, assignableTo: issue.key) }) { close(); save(.assignee($0)) }
         }
         Divider().padding(.leading, 12)
-        person("보고자", details.reporter, canEdit: canEdit(.reporter)) { close in
+        person(localized("보고자"), details.reporter, canEdit: canEdit(.reporter)) { close in
             PersonPicker(chosen: details.reporter, allowsNone: false, find: { try await model.people($0, assignableTo: nil) }) { person in
                 close()
                 if let person { save(.reporter(person)) }
@@ -47,7 +47,7 @@ struct DetailsPanel: View {
             Text(name).scaledFont(12).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
             Spacer(minLength: 0)
             PickerButton(name: name, value: person?.name, canEdit: canEdit) {
-                DetailValue(text: person?.name, missing: canEdit ? "\(name) 지정" : "없음", person: person, isPerson: true, canEdit: canEdit)
+                DetailValue(text: person?.name, missing: canEdit ? localized("\(name.lowercased()) 지정") : localized("없음"), person: person, isPerson: true, canEdit: canEdit)
             } content: { picker($0) }
         }
         .padding(.leading, 12).padding(.trailing, canEdit ? 8 : 12).padding(.vertical, 7)
@@ -68,8 +68,8 @@ struct DetailsPanel: View {
             }
             if let deadline, let share = deadline.share { TimeBar(share: share, color: deadline.daysLeft < 0 ? .red : .blue) }
             Flow(spacing: 12) {
-                if details.hasStart { day("시작 날짜", details.start, canEdit: canEdit(.start)) { save(.start($0)) } }
-                day("기한", details.due, canEdit: canEdit(.due)) { save(.due($0)) }
+                if details.hasStart { day(localized("시작 날짜"), details.start, canEdit: canEdit(.start)) { save(.start($0)) } }
+                day(localized("기한"), details.due, canEdit: canEdit(.due)) { save(.due($0)) }
             }
         }
     }
@@ -79,7 +79,7 @@ struct DetailsPanel: View {
         return VStack(alignment: .leading, spacing: 4) {
             DetailName(name)
             PickerButton(name: name, value: date.map(longDay) ?? day, canEdit: canEdit) {
-                DetailValue(text: text, missing: canEdit ? "날짜 추가" : "없음", canEdit: canEdit)
+                DetailValue(text: text, missing: canEdit ? localized("날짜 추가") : localized("없음"), canEdit: canEdit)
             } content: { close in
                 DayPicker(day: date ?? .now, canClear: day != nil) { close(); save($0) }
             }
@@ -88,34 +88,34 @@ struct DetailsPanel: View {
 
     @ViewBuilder private var lists: some View {
         HStack(alignment: .top, spacing: 8) {
-            block("우선순위") {
+            block(localized("우선순위")) {
                 if canEdit(.priority), !details.priorities.isEmpty {
-                    ChoiceMenu(name: "우선순위", value: details.priority?.name, choices: details.priorities, chosen: details.priority.map { [$0] } ?? []) { item, isOn in
+                    ChoiceMenu(name: localized("우선순위"), value: details.priority?.name, choices: details.priorities, chosen: details.priority.map { [$0] } ?? []) { item, isOn in
                         if isOn { save(.priority(item)) }
-                    } label: { DetailValue(text: details.priority?.name, missing: "선택", canEdit: true) }
-                } else { DetailValue(text: details.priority?.name, canEdit: false).help(details.priority?.name ?? "").spoken("우선순위", details.priority?.name) }
+                    } label: { DetailValue(text: details.priority?.name, missing: localized("선택"), canEdit: true) }
+                } else { DetailValue(text: details.priority?.name, canEdit: false).help(details.priority?.name ?? "").spoken(localized("우선순위"), details.priority?.name) }
             }
-            block("컴포넌트") {
+            block(localized("컴포넌트")) {
                 // The last one stays when Jira wants at least one.
-                tags("컴포넌트", details.components.map(\.name), canEdit: canEdit(.components) && !details.allComponents.isEmpty) {
-                    ChoiceMenu(name: "컴포넌트", value: names(details.components), choices: details.allComponents, chosen: details.components,
+                tags(localized("컴포넌트"), details.components.map(\.name), canEdit: canEdit(.components) && !details.allComponents.isEmpty) {
+                    ChoiceMenu(name: localized("컴포넌트"), value: names(details.components), choices: details.allComponents, chosen: details.components,
                                keepsLast: details.needsComponent) { save(.component($0, isOn: $1)) } label: { PlusMark() }
                 }
             }
         }
         HStack(alignment: .top, spacing: 8) {
-            block("레이블") {
-                tags("레이블", details.labels, canEdit: canEdit(.labels)) {
-                    PickerButton(name: "레이블", value: details.labels.isEmpty ? nil : details.labels.joined(separator: ", "), canEdit: true) { PlusMark() } content: { close in
+            block(localized("레이블")) {
+                tags(localized("레이블"), details.labels, canEdit: canEdit(.labels)) {
+                    PickerButton(name: localized("레이블"), value: details.labels.isEmpty ? nil : details.labels.joined(separator: ", "), canEdit: true) { PlusMark() } content: { close in
                         LabelPicker(chosen: details.labels, load: model.knownLabels) { close(); save(.label($0, isOn: $1)) }
                     }
                 }
             }
-            block("수정 버전") {
+            block(localized("수정 버전")) {
                 // Released ones that are set stay in the list, so they can be taken off.
                 let choices = details.versions.filter { !details.openVersions.contains($0) } + details.openVersions
-                tags("수정 버전", details.versions.map(\.name), canEdit: canEdit(.versions) && !choices.isEmpty) {
-                    ChoiceMenu(name: "수정 버전", value: names(details.versions), choices: choices, chosen: details.versions) { save(.version($0, isOn: $1)) } label: { PlusMark() }
+                tags(localized("수정 버전"), details.versions.map(\.name), canEdit: canEdit(.versions) && !choices.isEmpty) {
+                    ChoiceMenu(name: localized("수정 버전"), value: names(details.versions), choices: choices, chosen: details.versions) { save(.version($0, isOn: $1)) } label: { PlusMark() }
                 }
             }
         }
@@ -141,7 +141,7 @@ struct DetailsPanel: View {
 
     @ViewBuilder private var parent: some View {
         if let parent = details.parent {
-            block("상위 항목") {
+            block(localized("상위 항목")) {
                 Button { model.openIssue(IssueLink(key: parent.key)) } label: {
                     Text(parent.summary.isEmpty ? parent.key : parent.summary).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color(nsColor: .linkColor)).contentShape(.rect)
                 }
@@ -151,8 +151,8 @@ struct DetailsPanel: View {
     }
 
     private var facts: some View {
-        let short = [issue.type, details.created.map { "\(nearDay($0)) 만듦" }, issue.updated.map { "\(nearDay($0)) 바뀜" }].compactMap { $0 }
-        let long = [issue.type.map { "유형: \($0)" }, details.created.map { "만든 때: \(longTime($0))" }, issue.updated.map { "바뀐 때: \(longTime($0))" }].compactMap { $0 }
+        let short = [issue.type, details.created.map { localized("\(nearDay($0)) 만듦") }, issue.updated.map { localized("\(nearDay($0)) 바뀜") }].compactMap { $0 }
+        let long = [issue.type.map { localized("유형: \($0)") }, details.created.map { localized("만든 때: \(longTime($0))") }, issue.updated.map { localized("바뀐 때: \(longTime($0))") }].compactMap { $0 }
         return Text(short.joined(separator: " · ")).scaledFont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .help(long.joined(separator: "\n")).accessibilityLabel(long.joined(separator: ", "))
     }
@@ -197,7 +197,7 @@ private struct StatusMenu: View {
 
     var body: some View {
         if issue.details.moves.isEmpty {
-            label.background(color.opacity(0.13), in: .rect(cornerRadius: 10)).spoken("상태", issue.status)
+            label.background(color.opacity(0.13), in: .rect(cornerRadius: 10)).spoken(localized("상태"), issue.status)
         } else {
             Menu {
                 ForEach(issue.details.moves) { move in
@@ -239,7 +239,7 @@ private struct ChoiceMenu<Label: View>: View {
             }
         } label: { label }
             .menuStyle(.button).buttonStyle(ControlStyle()).menuIndicator(.hidden)
-            .help("\(name) 바꾸기").accessibilityLabel(name).accessibilityValue(value ?? "없음")
+            .help("\(name.lowercased()) 바꾸기").accessibilityLabel(name).accessibilityValue(value ?? localized("없음"))
     }
 }
 
@@ -257,7 +257,7 @@ private struct PickerButton<Label: View, Content: View>: View {
             Button { isOpen = true } label: { label }
                 .buttonStyle(ControlStyle())
                 .popover(isPresented: $isOpen, arrowEdge: .leading) { content { isOpen = false } }
-                .help(value.map { "\($0) (\(name) 바꾸기)" } ?? "\(name) 바꾸기").accessibilityLabel(name).accessibilityValue(value ?? "없음")
+                .help(value.map { "\($0) (\(name.lowercased()) 바꾸기)" } ?? "\(name.lowercased()) 바꾸기").accessibilityLabel(name).accessibilityValue(value ?? localized("없음"))
         } else {
             label.help(value ?? "").spoken(name, value)
         }
@@ -278,7 +278,7 @@ private struct DayPicker: View {
                 Button("저장") { save(JiraDay.text(day)) }.keyboardShortcut(.defaultAction)
             }
         }
-        .environment(\.locale, Locale(identifier: "ko_KR")).padding(16).fixedSize()
+        .environment(\.locale, AppLanguage.locale).padding(16).fixedSize()
     }
 }
 
@@ -294,8 +294,8 @@ private struct PersonPicker: View {
     @State private var error: String?
 
     var body: some View {
-        PickerList(text: $name, prompt: "이름", note: error ?? (people?.isEmpty == true ? "찾은 사람이 없습니다" : nil), isLoading: people == nil && error == nil) {
-            if allowsNone, name.isEmpty, chosen != nil { PickerRow(name: "담당자 없음", isOn: false) { choose(nil) } }
+        PickerList(text: $name, prompt: localized("이름"), note: error ?? (people?.isEmpty == true ? localized("찾은 사람이 없습니다") : nil), isLoading: people == nil && error == nil) {
+            if allowsNone, name.isEmpty, chosen != nil { PickerRow(name: localized("담당자 없음"), isOn: false) { choose(nil) } }
             ForEach(people ?? []) { person in
                 PickerRow(name: person.name, person: person, note: person.note(among: people ?? []), isOn: person.id == chosen?.id) { choose(person) }
             }
@@ -325,11 +325,11 @@ private struct LabelPicker: View {
         let typed = text.filter { !$0.isWhitespace }
         let all = chosen + (known ?? []).filter { !chosen.contains($0) }
         let shown = typed.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(typed) }
-        PickerList(text: $text, prompt: "레이블", note: error, isLoading: known == nil && error == nil) {
+        PickerList(text: $text, prompt: localized("레이블"), note: error, isLoading: known == nil && error == nil) {
             ForEach(shown, id: \.self) { label in
                 PickerRow(name: label, isOn: chosen.contains(label)) { change(label, !chosen.contains(label)) }
             }
-            if known != nil, !typed.isEmpty, !all.contains(typed) { PickerRow(name: "새 레이블 「\(typed)」 붙이기", isOn: false) { change(typed, true) } }
+            if known != nil, !typed.isEmpty, !all.contains(typed) { PickerRow(name: localized("새 레이블 「\(typed)」 붙이기"), isOn: false) { change(typed, true) } }
         }
         .task { do { known = try await load() } catch { self.error = error.localizedDescription } }
     }
@@ -375,11 +375,10 @@ private struct PickerRow: View {
     }
 }
 
-private let korean = Locale(identifier: "ko_KR")
-func longDay(_ date: Date) -> String { date.formatted(Date.FormatStyle(locale: korean).year().month().day()) }
+func longDay(_ date: Date) -> String { date.formatted(Date.FormatStyle(locale: AppLanguage.locale).year().month().day()) }
 /// Without the year in this year.
 func shortDay(_ date: Date) -> String {
-    Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? date.formatted(Date.FormatStyle(locale: korean).month().day()) : longDay(date)
+    Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? date.formatted(Date.FormatStyle(locale: AppLanguage.locale).month().day()) : longDay(date)
 }
-func nearDay(_ date: Date) -> String { Calendar.current.isDateInToday(date) ? "오늘" : Calendar.current.isDateInYesterday(date) ? "어제" : shortDay(date) }
-func longTime(_ date: Date) -> String { date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: korean)) }
+func nearDay(_ date: Date) -> String { Calendar.current.isDateInToday(date) ? localized("오늘") : Calendar.current.isDateInYesterday(date) ? localized("어제") : shortDay(date) }
+func longTime(_ date: Date) -> String { date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: AppLanguage.locale)) }

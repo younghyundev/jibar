@@ -20,7 +20,7 @@ struct MenuPanel: View {
             } else {
                 HStack(spacing: 4) {
                     MenuTabs(tab: $tab, unread: model.unreadText)
-                    IconButton(name: "새로고침", icon: "arrow.clockwise", size: 13, action: session.refreshList)
+                    IconButton(name: localized("새로고침"), icon: "arrow.clockwise", size: 13, action: session.refreshList)
                 }
                 .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 8)
                 UpdateNote(session: session)
@@ -33,7 +33,7 @@ struct MenuPanel: View {
             HStack(spacing: 2) {
                 OpenButton(action: show)
                 Spacer()
-                IconButton(name: "설정", icon: "gearshape", size: 13) { session.showSettings(); close() }
+                IconButton(name: localized("설정"), icon: "gearshape", size: 13) { session.showSettings(); close() }
                 MoreMenu(session: session)
             }
             .padding(.horizontal, 8).padding(.vertical, 6)
@@ -52,7 +52,7 @@ struct MenuPanel: View {
             if model.hasLooked, !model.isMarkingAll, model.listError == nil, !model.usesFallback, !model.hasMoreUnread {
                 Dinosaur.picture(width: 56).frame(maxWidth: .infinity).padding(.top, 20)
             }
-            Text(model.isMarkingAll ? "읽음으로 바꾸는 중…" : model.listError ?? (!model.hasLooked ? "알림을 불러오는 중…" : model.usesFallback ? "알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다" : model.hasMoreUnread ? "안 읽은 알림을 더 불러오는 중…" : "안 읽은 알림이 없습니다"))
+            Text(model.isMarkingAll ? localized("읽음으로 바꾸는 중…") : model.listError ?? (!model.hasLooked ? localized("알림을 불러오는 중…") : model.usesFallback ? localized("알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다") : model.hasMoreUnread ? localized("안 읽은 알림을 더 불러오는 중…") : localized("안 읽은 알림이 없습니다")))
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
         } else {
             let groups = NoticeGroup.groups(unread)

@@ -11,9 +11,9 @@ struct ShortcutRow: View {
         LabeledContent("단축키") {
             HStack(spacing: 8) {
                 Button { recorder.isOn ? recorder.stop() : recorder.start(session) } label: {
-                    Text(recorder.isOn ? "키를 누르세요" : session.shortcut?.text ?? "없음").monospacedDigit().frame(minWidth: 88)
+                    Text(recorder.isOn ? localized("키를 누르세요") : session.shortcut?.text ?? localized("없음")).monospacedDigit().frame(minWidth: 88)
                 }
-                .accessibilityLabel("서치바 단축키 바꾸기").accessibilityValue(session.shortcut?.text ?? "없음")
+                .accessibilityLabel("서치바 단축키 바꾸기").accessibilityValue(session.shortcut?.text ?? localized("없음"))
                 .help("누른 뒤 새 단축키를 누릅니다. esc로 취소합니다.")
                 if !recorder.isOn, session.shortcut != nil {
                     Button("단축키 없애기", systemImage: "xmark.circle.fill") { recorder.problem = session.change(to: nil) }
@@ -27,7 +27,7 @@ struct ShortcutRow: View {
         .onDisappear { recorder.stop() }
         if recorder.isOn, recorder.problem == nil {
             Text("새 단축키를 누르세요. esc를 누르면 취소합니다.").font(.callout).foregroundStyle(.secondary)
-        } else if let problem = recorder.problem ?? (session.hotKeyFailed ? "이 단축키를 쓸 수 없습니다. 다른 것으로 바꾸세요." : nil) {
+        } else if let problem = recorder.problem ?? (session.hotKeyFailed ? localized("이 단축키를 쓸 수 없습니다. 다른 것으로 바꾸세요.") : nil) {
             Text(problem).font(.callout).foregroundStyle(.red)
         }
     }

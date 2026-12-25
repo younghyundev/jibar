@@ -7,6 +7,7 @@ version="${1:-}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: scripts/package.sh <version, such as 0.2.0>" >&2; exit 2; }
 out="dist/release"
 mkdir -p "$out"
+scripts/check-words.py >&2
 scripts/build-app.sh --release "$version" >&2
 # Only 1 says that it looked and found none. In the C locale, or bytes before a path can hide it.
 named=0

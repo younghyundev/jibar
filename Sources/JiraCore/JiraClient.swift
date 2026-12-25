@@ -119,7 +119,7 @@ public struct JiraClient: Sendable {
         let link = url.flatMap(site.issueLink), message = item.content.message ?? ""
         var notice = Notice(id: item.notificationId, source: .inbox, date: JiraDate.parse(item.timestamp),
                       isRead: item.readState == "read", message: message,
-                      actor: item.content.actor?.displayName, avatar: AvatarURL.make(item.content.actor?.avatarURL), title: item.content.entity?.title ?? "(제목 없음)",
+                      actor: item.content.actor?.displayName, avatar: AvatarURL.make(item.content.actor?.avatarURL), title: item.content.entity?.title ?? localized("(제목 없음)"),
                       excerpt: excerpt, url: url, issue: link)
         notice.kind = NoticeKind(type: item.content.type, isAboutComment: link?.commentID != nil, isDirect: item.category == "direct", message: message)
         notice.isNew = item.content.type == "created"
@@ -138,7 +138,7 @@ public struct JiraClient: Sendable {
         return try decode(SearchReply.self, data).issues.map { issue in
             let updated = issue.fields.updated ?? ""
             return Notice(id: "\(Notice.searchPrefix)\(issue.key)@\(updated)", source: .search, date: JiraDate.parse(updated), isRead: true,
-                          message: "최근에 바뀐 이슈 · \(issue.fields.status?.name ?? "")", actor: nil,
+                          message: localized("최근에 바뀐 이슈 · \(issue.fields.status?.name ?? "")"), actor: nil,
                           title: "\(issue.key) \(issue.fields.summary ?? "")", excerpt: nil,
                           url: site.issueURL(issue.key), issue: IssueLink(key: issue.key, commentID: nil))
         }
@@ -211,7 +211,7 @@ public struct JiraClient: Sendable {
         let reply = try decode(CommentsReply.self, data)
         let raw = Self.object(data)?["comments"] as? [[String: Any]] ?? []
         let comments = zip(reply.comments, raw).map { item, object in
-            Comment(id: item.id, author: item.author?.displayName ?? "알 수 없는 사용자",
+            Comment(id: item.id, author: item.author?.displayName ?? localized("알 수 없는 사용자"),
                     avatar: AvatarURL.make(item.author?.avatarUrls?["48x48"]), created: JiraDate.parse(item.created),
                     edited: item.updated != nil && item.updated != item.created,
                     body: .make(document: object["body"], rendered: item.renderedBody, site: site),
@@ -229,7 +229,7 @@ public struct JiraClient: Sendable {
     /// Throws `.unconfirmed` when Jira may have saved it without us hearing so. Jira's documentation doesn't
     /// mention `parentId`, so a reply is one only if the answer says so.
     public func addComment(_ text: String, to key: String, mentions: Mentions = Mentions(), parentID: String? = nil) async throws -> Posted {
-        guard let body = ADF.document(from: text, mentions: mentions) else { throw JiraError.api("댓글이 비어 있습니다.") }
+        guard let body = ADF.document(from: text, mentions: mentions) else { throw JiraError.api(localized("댓글이 비어 있습니다.")) }
         var content: [String: Any] = ["body": body]
         if let parentID { content["parentId"] = Int(parentID) ?? parentID }
         var request = request("rest/api/3/issue/\(key)/comment")
@@ -247,12 +247,12 @@ public struct JiraClient: Sendable {
 
     /// `updated` is what the comment said when it was read; one changed since then is left alone.
     public func updateComment(_ id: String, of key: String, updated: String?, text: String, mentions: Mentions) async throws {
-        guard let body = ADF.document(from: text, mentions: mentions) else { throw JiraError.comment("댓글이 비어 있습니다.") }
+        guard let body = ADF.document(from: text, mentions: mentions) else { throw JiraError.comment(localized("댓글이 비어 있습니다.")) }
         let path = "rest/api/3/issue/\(key)/comment/\(id)"
         try await aboutComment {
             guard let now = Self.object(try await send(request(path))) else { throw JiraError.badResponse }
             guard let updated, now["updated"] as? String == updated else {
-                throw JiraError.comment("그사이 이 댓글이 다른 곳에서 바뀌었습니다. 쓰던 글을 복사해 두고 수정을 취소한 뒤 다시 시작하세요.")
+                throw JiraError.comment(localized("그사이 이 댓글이 다른 곳에서 바뀌었습니다. 쓰던 글을 복사해 두고 수정을 취소한 뒤 다시 시작하세요."))
             }
             var content: [String: Any] = ["body": body]
             // Sent back so a comment only some may read stays so. A reply has its parent's, and Jira refuses one with it.
@@ -272,8 +272,8 @@ public struct JiraClient: Sendable {
 
     private func aboutComment(_ work: () async throws -> Void) async throws {
         do { try await work() } catch JiraError.server { throw JiraError.unconfirmed
-        } catch JiraError.forbidden { throw JiraError.comment("이 댓글을 바꿀 권한이 없습니다.")
-        } catch JiraError.notFound { throw JiraError.comment("댓글을 찾을 수 없습니다. 이미 지워졌거나 권한이 없습니다.") }
+        } catch JiraError.forbidden { throw JiraError.comment(localized("이 댓글을 바꿀 권한이 없습니다."))
+        } catch JiraError.notFound { throw JiraError.comment(localized("댓글을 찾을 수 없습니다. 이미 지워졌거나 권한이 없습니다.")) }
     }
 
     /// A number, though the comments' own IDs are strings.
@@ -285,7 +285,7 @@ public struct JiraClient: Sendable {
 
     /// Throws `.unconfirmed` when Jira may have saved it without us hearing so.
     public func edit(_ edit: Edit, of issue: Issue) async throws {
-        guard let body = edit.body(startField: issue.details.startField) else { throw JiraError.api("이 사이트에 없는 항목입니다.") }
+        guard let body = edit.body(startField: issue.details.startField) else { throw JiraError.api(localized("이 사이트에 없는 항목입니다.")) }
         let isMove = if case .move = edit { true } else { false }
         var request = request("rest/api/3/issue/\(issue.key)" + (isMove ? "/transitions" : ""))
         request.httpMethod = isMove ? "POST" : "PUT"
@@ -295,7 +295,7 @@ public struct JiraClient: Sendable {
         } catch JiraError.server {
             throw JiraError.unconfirmed
         } catch JiraError.forbidden {
-            throw JiraError.api("이 항목을 바꿀 권한이 없습니다.")
+            throw JiraError.api(localized("이 항목을 바꿀 권한이 없습니다."))
         }
     }
 

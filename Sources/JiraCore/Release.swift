@@ -21,10 +21,10 @@ public enum UpdateError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unreachable: "새 버전을 확인하지 못했습니다. 인터넷 연결을 확인하세요."
-        case .unknownRelease: "새 버전의 정보를 읽지 못했습니다."
-        case .damaged: "받은 파일이 올바르지 않아 업데이트하지 않았습니다."
-        case .needsNewerSystem(let version): "새 버전에는 macOS \(version) 이상이 필요합니다."
+        case .unreachable: localized("새 버전을 확인하지 못했습니다. 인터넷 연결을 확인하세요.")
+        case .unknownRelease: localized("새 버전의 정보를 읽지 못했습니다.")
+        case .damaged: localized("받은 파일이 올바르지 않아 업데이트하지 않았습니다.")
+        case .needsNewerSystem(let version): localized("새 버전에는 macOS \(version) 이상이 필요합니다.")
         }
     }
 }

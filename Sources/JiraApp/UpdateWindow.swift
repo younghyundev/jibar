@@ -8,7 +8,7 @@ final class UpdateWindow: NSWindow {
     init(session: Session) {
         super.init(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: true)
         identifier = NSUserInterfaceItemIdentifier(Self.id)
-        title = "업데이트"; titleVisibility = .hidden; titlebarAppearsTransparent = true
+        title = localized("업데이트"); titleVisibility = .hidden; titlebarAppearsTransparent = true
         isReleasedWhenClosed = false; isRestorable = false; isMovableByWindowBackground = true
         for button in [ButtonType.miniaturizeButton, .zoomButton] { standardWindowButton(button)?.isHidden = true }
         contentViewController = NSHostingController(rootView: UpdateAnswer(session: session) { [weak self] in self?.close() })
@@ -63,22 +63,22 @@ struct UpdateMessage: View {
     private var title: String {
         switch state {
         // Asked for, but not begun yet.
-        case .idle, .checking: "업데이트를 확인하는 중…"
-        case .downloading(let new): "Jibar \(new) 받는 중…"
-        case .current: "최신 버전입니다"
-        case .ready(let new): "Jibar \(new) 업데이트가 준비됐습니다"
-        case .available(let new): "Jibar \(new) 업데이트가 있습니다"
-        case .failed: "업데이트를 확인하지 못했습니다"
+        case .idle, .checking: localized("업데이트를 확인하는 중…")
+        case .downloading(let new): localized("Jibar \(new) 받는 중…")
+        case .current: localized("최신 버전입니다")
+        case .ready(let new): localized("Jibar \(new) 업데이트가 준비됐습니다")
+        case .available(let new): localized("Jibar \(new) 업데이트가 있습니다")
+        case .failed: localized("업데이트를 확인하지 못했습니다")
         }
     }
 
     private var detail: String? {
         switch state {
         case .checking, .idle: nil
-        case .downloading: "이 창을 닫아도 계속 받습니다."
-        case .current: "지금 버전은 Jibar \(version)입니다."
-        case .ready: installsOnQuit ? "다시 시작하면 바로 설치됩니다. 나중에 Jibar를 종료할 때 설치할 수도 있습니다." : "다시 시작하면 바로 설치됩니다."
-        case .available: "이 위치에서는 앱이 스스로 업데이트할 수 없습니다. 웹에서 받아 설치하세요."
+        case .downloading: localized("이 창을 닫아도 계속 받습니다.")
+        case .current: localized("지금 버전은 Jibar \(version)입니다.")
+        case .ready: installsOnQuit ? localized("다시 시작하면 바로 설치됩니다. 나중에 Jibar를 종료할 때 설치할 수도 있습니다.") : localized("다시 시작하면 바로 설치됩니다.")
+        case .available: localized("이 위치에서는 앱이 스스로 업데이트할 수 없습니다. 웹에서 받아 설치하세요.")
         case .failed(let reason): reason
         }
     }

@@ -137,10 +137,10 @@ struct BannerStyles: View {
                 .buttonStyle(.plain)
             }
         }
-        .accessibilityRepresentation { ChoiceList(name: "배너 형식", choices: BannerStyle.allCases, title: { "\($0.name), \($0.note)" }, chosen: $chosen) }
+        .accessibilityRepresentation { ChoiceList(name: localized("배너 형식"), choices: BannerStyle.allCases, title: { "\($0.name), \($0.note)" }, chosen: $chosen) }
     }
 
-    private static let sample = BannerStyle.sample(actor: "박가람", message: "님이 댓글을 남겼습니다", title: "첨부가 없을 때의 빈 화면", excerpt: "표 정렬이 깨져 보여요.")
+    private static let sample = BannerStyle.sample(actor: localized("박가람"), message: localized("님이 댓글을 남겼습니다"), title: localized("첨부가 없을 때의 빈 화면"), excerpt: localized("표 정렬이 깨져 보여요."))
 }
 
 private struct BannerPicture: View {
@@ -169,17 +169,17 @@ private struct BannerPicture: View {
 extension BannerStyle {
     var name: String {
         switch self {
-        case .full: "자세히"
-        case .short: "간단히"
-        case .hidden: "내용 숨김"
+        case .full: localized("자세히")
+        case .short: localized("간단히")
+        case .hidden: localized("내용 숨김")
         }
     }
 
     var note: String {
         switch self {
-        case .full: "댓글 내용까지"
-        case .short: "댓글 내용은 빼고"
-        case .hidden: "화면을 공유할 때"
+        case .full: localized("댓글 내용까지")
+        case .short: localized("댓글 내용은 빼고")
+        case .hidden: localized("화면을 공유할 때")
         }
     }
 }

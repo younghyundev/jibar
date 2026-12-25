@@ -6,7 +6,7 @@
 
 어느 앱에서든 단축키로 서치바를 띄워 Jira 이슈를 찾아 여는 macOS 앱이다. 메뉴 막대에서 알림과 내 작업을 보고, 이슈를 읽고 세부정보를 바꾸거나 댓글을 쓸 수 있다.
 
-[랜딩페이지](https://younghyundev.github.io/jibar/)에서 앱을 쓰는 모습을 스크롤하며 보고 가상의 티켓으로 서치바를 써 볼 수 있다.
+[랜딩페이지](https://jibar.younghyun.dev/)에서 앱을 쓰는 모습을 스크롤하며 보고 가상의 티켓으로 서치바를 써 볼 수 있다.
 
 Unofficial app. Not affiliated with Atlassian. Atlassian과 관계없는 비공식 앱이다.
 
@@ -62,7 +62,7 @@ open "dist/Jibar.app"
 
 스크립트는 릴리스 빌드로 앱을 만들고 서명한다. 사용 가능한 코드 서명 인증서가 있으면 그 인증서를 쓰고, 없으면 임시 서명한다.
 
-랜딩페이지 소스는 `site/` 폴더에 있다. 이 폴더에서 `pnpm install`과 `pnpm dev`를 실행하고 http://localhost:5180/jibar/ 를 열면 볼 수 있다. `main`에서 `site/`가 바뀌면 GitHub Actions가 GitHub Pages에 배포한다.
+랜딩페이지 소스는 `site/` 폴더에 있다. 이 폴더에서 `pnpm install`과 `pnpm dev`를 실행하고 http://localhost:5180/ 를 열면 볼 수 있다. `main`에서 `site/`가 바뀌면 GitHub Actions가 GitHub Pages에 배포한다.
 
 ## 배포용 패키지
 

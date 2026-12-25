@@ -3,7 +3,7 @@ import ko from './src/words/ko.json' with { type: 'json' }
 
 const WORDS = { ko, en }
 const LOCALES = { ko: 'ko_KR', en: 'en_US' }
-const SITE = 'https://younghyundev.github.io'
+const SITE = 'https://jibar.younghyun.dev'
 const SLOT = '<!-- head -->'
 
 const safe = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')

@@ -6,7 +6,7 @@
 
 Jibar is a macOS app that lets you open a search bar with a keyboard shortcut, find Jira tickets, and open them from any app. You can view notifications and your work from the menu bar, and read tickets, change their details, and write comments. The interface is in Korean on Macs set to Korean and English on other Macs.
 
-On the [landing page](https://younghyundev.github.io/jibar/en/), you can scroll through a demo of the app and try the search bar with fictional tickets.
+On the [landing page](https://jibar.younghyun.dev/en/), you can scroll through a demo of the app and try the search bar with fictional tickets.
 
 Unofficial app. Not affiliated with Atlassian.
 
@@ -62,7 +62,7 @@ open "dist/Jibar.app"
 
 The script builds and signs a release version of the app. It uses an available code signing certificate, or signs the app ad hoc if none is available.
 
-The landing page source is in `site/`. Run `pnpm install` and `pnpm dev` in that folder, then open http://localhost:5180/jibar/ to view it. When `site/` changes on `main`, GitHub Actions deploys it to GitHub Pages.
+The landing page source is in `site/`. Run `pnpm install` and `pnpm dev` in that folder, then open http://localhost:5180/ to view it. When `site/` changes on `main`, GitHub Actions deploys it to GitHub Pages.
 
 ## Distribution package
 

@@ -59,15 +59,16 @@ struct MenuPanel: View {
             let lines = groups.map { min($0.notices.count, NoticeCard.lineLimit) }.reduce(0, +)
             MenuList(guess: CGFloat(lines * 28 + groups.count * 58) * zoom, limit: listLimit) {
                 ForEach(groups) { group in
-                    NoticeCard(group: group, issue: group.key.flatMap { model.issues[$0] }) {
+                    NoticeCard(model: model, group: group) {
                         model.tab = .notices; model.select(group); show()
                     } open: { notice in model.tab = .notices; model.select(notice.id); show() }
                 }
             }
-            .task(id: groups.map(\.id)) {
-                // What is old may be about to change, and this with it.
+            .task(id: model.lastLook) {
+                // What is old may be about to change. Then this starts again with what is new.
+                let look = model.lastLook
                 await model.refreshIfOld()
-                if !Task.isCancelled { await model.lookUpIssues(groups) }
+                if look == model.lastLook, !Task.isCancelled { await model.lookUpIssues(groups) }
             }
             MarkAllBar(model: model, isCentered: true).padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 10)
         }
@@ -79,7 +80,7 @@ struct MenuPanel: View {
             if let work = model.work, !work.isEmpty {
                 MenuList(guess: (CGFloat(work.count) * 26 + CGFloat(model.workGroups.count) * 39) * zoom, limit: listLimit) {
                     ForEach(model.workGroups) { group in
-                        WorkCard(group: group) { hit in model.tab = .work; model.openIssue(IssueLink(key: hit.key)); show() }
+                        WorkCard(model: model, group: group) { hit in model.tab = .work; model.openIssue(IssueLink(key: hit.key)); show() }
                     }
                 }
             } else {
@@ -130,6 +131,7 @@ struct MarkAllBar: View {
                 Button("취소") { isAsking = false }
                 Button("바꾸기") { isAsking = false; Task { await model.markAllRead() } }.buttonStyle(.borderedProminent)
             } else if model.canMarkAll {
+                if !isCentered { Text("안 읽은 알림 \(model.unreadText ?? "")").foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
                 Button("모두 읽음", systemImage: "checkmark.circle") { isAsking = true }.buttonStyle(.plain).foregroundStyle(.secondary)
                 if isCentered { Spacer(minLength: 0) }

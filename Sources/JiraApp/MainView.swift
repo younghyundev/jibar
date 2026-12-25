@@ -44,20 +44,20 @@ struct Sidebar: View {
         let model = session.model
         // Not `searchable`: in a sidebar its field belongs to the list below it, so typing would end when the lists swap.
         VStack(spacing: 0) {
-            SearchField(model: model, isFocused: $isSearchFocused).padding(.horizontal, 12).padding(.vertical, 8)
+            SearchField(model: model, isFocused: $isSearchFocused).padding(.horizontal, 10).padding(.vertical, 8)
             if model.query.allSatisfy(\.isWhitespace) {
                 HStack(spacing: 4) {
-                    TabPicker(tab: Binding(get: { model.tab }, set: { model.tab = $0 }), unread: model.unreadText)
+                    MenuTabs(tab: Binding(get: { model.tab }, set: { model.tab = $0 }), unread: model.unreadText)
                     if model.isRefreshing || model.isLoadingWork {
                         ProgressView().controlSize(.small).frame(width: 32, height: 28).accessibilityLabel("새로고침하는 중")
                     } else {
                         IconButton(name: "새로고침 (⌘R)", icon: "arrow.clockwise", action: session.reload)
                     }
                 }
-                .padding(.leading, 12).padding(.trailing, 8).padding(.bottom, 8)
+                .padding(.leading, 10).padding(.trailing, 6).padding(.bottom, 8)
                 UpdateNote(session: session)
                 AlertsNote(session: session)
-                if model.tab == .notices { MarkAllBar(model: model).padding(.horizontal, 12).padding(.bottom, 4) }
+                if model.tab == .notices { MarkAllBar(model: model).padding(.horizontal, 14).padding(.bottom, 6) }
                 switch model.tab {
                 case .notices: NoticeList(model: model)
                 case .work: WorkList(model: model)
@@ -132,13 +132,12 @@ struct HitList: View {
 
 struct HitRow: View {
     let hit: Hit
-    var showsStatus = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(hit.key).monospacedDigit()
-                if showsStatus { StatusLabel(name: hit.status, category: hit.statusCategory) }
+                StatusLabel(name: hit.status, category: hit.statusCategory)
                 Spacer(minLength: 4)
                 if let updated = hit.updated { Text(shortTime(updated)).scaledFont(10).monospacedDigit() }
             }
@@ -163,77 +162,6 @@ struct StatusLabel: View {
             Circle().fill(Self.color(category)).frame(width: 8, height: 8)
             Text(name).fontWeight(.medium).foregroundStyle(.primary)
         }
-    }
-}
-
-struct NoticeList: View {
-    let model: AppModel
-
-    var body: some View {
-        List(selection: Binding(get: { model.selectedID }, set: { model.select($0) })) {
-            ForEach(model.notices) { notice in
-                NoticeRow(notice: notice).tag(notice.id).contextMenu {
-                    if !notice.isRead { Button("읽음으로 표시") { Task { await model.markRead(notice.id) } } }
-                    if let url = notice.url { LinkButtons(url: url) }
-                }
-            }
-        }
-        .overlay {
-            if model.notices.isEmpty, model.listError == nil { Text(model.hasLooked ? "알림이 없습니다" : "알림을 불러오는 중…").foregroundStyle(.secondary) }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if let text = model.listError ?? (model.usesFallback ? "알림함을 읽지 못해 최근에 바뀐 내 이슈를 보여 줍니다. 일부 알림은 빠질 수 있습니다." : nil) {
-                NoteBar(text: text)
-            }
-        }
-    }
-}
-
-struct NoticeRow: View {
-    let notice: Notice
-
-    @AppStorage(Zoom.key) private var zoom = 1.0
-    @Environment(\.backgroundProminence) private var prominence
-    @Environment(\.colorSchemeContrast) private var contrast
-    /// What was read steps back, but not on the color of the row that is open, nor where more contrast is asked for.
-    private var isDimmed: Bool { notice.isRead && prominence == .standard && contrast == .standard }
-    /// A longer name could push the title out of its two lines, the sooner the larger the text.
-    private var nameLimit: Int { Int(12 / max(1, zoom)) }
-
-    /// What was written stands out; where nothing was, the title does.
-    private var hasExcerpt: Bool { notice.excerpt != nil }
-    private var weight: Font.Weight { notice.isRead ? .regular : .semibold }
-
-    /// One text, so a long title goes on below the name.
-    private var headline: Text {
-        let title = Text(notice.title).foregroundStyle(hasExcerpt ? .secondary : .primary)
-        guard let actor = notice.actor else { return title }
-        let name = actor.count > nameLimit ? actor.prefix(nameLimit) + "…" : actor[...]
-        return Text(name).foregroundStyle(.secondary) + Text("  ") + title
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Circle().fill(notice.isRead ? .clear : .accentColor).frame(width: 8, height: 8).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    if let actor = notice.actor { Avatar(name: actor, url: notice.avatar) }
-                    headline.scaledFont(hasExcerpt ? 12 : 13, hasExcerpt ? .regular : weight).lineLimit(2)
-                        .accessibilityLabel([notice.actor, notice.title].compactMap { $0 }.joined(separator: ", "))
-                }
-                if let excerpt = notice.excerpt { Text(excerpt).scaledFont(13, weight).foregroundStyle(.primary).lineLimit(2) }
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(notice.message).scaledFont(11).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let date = notice.date { Text(shortTime(date)).scaledFont(10).monospacedDigit() }
-                }
-                .foregroundStyle(.secondary)
-            }
-        }
-        .opacity(isDimmed ? 0.7 : 1)
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(notice.isRead ? "" : "안 읽음")
     }
 }
 

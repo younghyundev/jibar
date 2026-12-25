@@ -15,35 +15,6 @@ struct TabPicker: View {
     }
 }
 
-/// My issues that aren't done, under the status each has.
-struct WorkList: View {
-    let model: AppModel
-
-    var body: some View {
-        List(selection: Binding(get: { model.open?.link.key }, set: { key in
-            if let key, key != model.open?.link.key { model.openIssue(IssueLink(key: key)) }
-        })) {
-            ForEach(model.workGroups) { group in
-                Section {
-                    ForEach(group.issues) { hit in
-                        HitRow(hit: hit, showsStatus: false).tag(hit.key).contextMenu {
-                            if let url = model.client?.site.issueURL(hit.key) { LinkButtons(url: url) }
-                        }
-                    }
-                } header: { WorkHeader(group: group) }
-            }
-            if model.work?.count == JiraClient.workLimit {
-                Text("최근에 바뀐 \(JiraClient.workLimit)개만 보여 줍니다.").scaledFont(12).foregroundStyle(.secondary)
-            }
-        }
-        .overlay { WorkNote(model: model) }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if model.work != nil, let error = model.workError { NoteBar(text: error) }
-        }
-        .task { await model.refreshWork() }
-    }
-}
-
 struct WorkHeader: View {
     let group: StatusGroup
 

@@ -40,6 +40,14 @@ public struct NoticeGroup: Equatable, Sendable, Identifiable {
     }
 }
 
+extension Array where Element: Equatable {
+    /// What an arrow key goes to: the next one, or the first or last of all while none is chosen.
+    public func step(from current: Element?, by step: Int) -> Element? {
+        guard let place = current.flatMap(firstIndex) else { return step > 0 ? first : last }
+        return indices.contains(place + step) ? self[place + step] : nil
+    }
+}
+
 /// A comment and the replies to it, oldest first.
 struct CommentThread: Equatable {
     /// Nil when it is older than the comments that were loaded.

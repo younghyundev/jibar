@@ -48,7 +48,23 @@ public final class AppModel {
     public private(set) var work: [Hit]?
     public private(set) var workError: String?
     /// What the issues of the inbox are like, by key, as far as it was looked up.
-    public private(set) var issues: [String: Hit] = [:]
+    private(set) var issues: [String: Hit] = [:]
+    /// The one that is open is known best.
+    public func issue(_ key: String) -> Hit? {
+        guard let shown = open?.issue, shown.key == key else { return issues[key] }
+        return hit(shown)
+    }
+    /// Counts what is asked about issues, so that a late answer doesn't replace a newer one.
+    @ObservationIgnored private var asks = 0
+    @ObservationIgnored private var newest: [String: Int] = [:]
+    private func ask() -> Int { asks += 1; return asks }
+    private func learn(_ hit: Hit?, about key: String, from ask: Int) {
+        guard ask > newest[key] ?? 0 else { return }
+        newest[key] = ask; issues[key] = hit
+    }
+    private func hit(_ shown: Issue) -> Hit {
+        Hit(key: shown.key, summary: shown.summary, type: shown.type, status: shown.status, statusCategory: shown.statusCategory, updated: shown.updated, due: shown.details.due)
+    }
     public var workGroups: [StatusGroup] { StatusGroup.groups(work ?? []) }
     /// What the search field says.
     public var query = ""
@@ -73,7 +89,8 @@ public final class AppModel {
     /// Called with the notices that arrived since the last look.
     @ObservationIgnored public var onNew: ([Notice]) -> Void = { _ in }
 
-    @ObservationIgnored private var cloudID: String?
+    /// Observed: `canMarkAll` looks at it first.
+    private var cloudID: String?
     @ObservationIgnored private var seen: [Notice.Source: Look] = [:]
     /// When each was marked read here; the server's list may lag behind for a while.
     @ObservationIgnored private var readHere: [Notice.ID: Date] = [:]
@@ -102,7 +119,9 @@ public final class AppModel {
     /// Don't wait after what is being read just now.
     @ObservationIgnored private var looksSoon = false
     /// When the list was last read, not only asked for.
-    @ObservationIgnored private var lastLook = Date.distantPast
+    public private(set) var lastLook = Date.distantPast
+    /// The issues that were asked about since that look.
+    @ObservationIgnored private var asked: (look: Date, keys: Set<String>) = (.distantPast, [])
     @ObservationIgnored private var fresh: Task<Void, Never>?
     static let readLag: TimeInterval = 180
     static let seenLimit = 2000
@@ -152,7 +171,7 @@ public final class AppModel {
         notices = []; selectedID = nil; open = nil; past = []; future = []
         recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
-        work = nil; workError = nil; labels = nil; me = nil; issues = [:]; lastLook = .distantPast
+        work = nil; workError = nil; labels = nil; me = nil; issues = [:]; lastLook = .distantPast; asked = (.distantPast, [])
         listError = nil; usesFallback = false; hasMoreUnread = false; hasLooked = false
         phase = .ready
         if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url) }
@@ -228,18 +247,27 @@ public final class AppModel {
     }
 
     /// Looks up what the issues of these notices are like now. What was known stays when that fails.
+    /// Asks once for each issue until the list is read again, however many windows show it.
     public func lookUpIssues(_ groups: [NoticeGroup]) async {
-        let keys = groups.compactMap(\.key)
+        if asked.look != lastLook { asked = (lastLook, []) }
+        let keys = groups.compactMap(\.key).filter { !asked.keys.contains($0) }
         guard let client, phase == .ready, !keys.isEmpty, quietUntil <= .now else { return }
-        let session = session
-        do {
-            let found = try await client.issues(keys)
-            guard session == self.session else { return }
-            // One that isn't there any more, or not for me, must not go on as it was.
-            for key in keys { issues[key] = found.first { $0.key == key } }
-        } catch JiraError.rateLimited(let wait) {
-            if session == self.session { quietUntil = Date.now.addingTimeInterval(wait) }
-        } catch {} // Only the state is missing then.
+        asked.keys.formUnion(keys)
+        let session = session, look = lastLook, ask = ask()
+        // On its own: the window that asked may close while another waits for this.
+        await Task {
+            do {
+                let found = try await client.issues(keys)
+                guard session == self.session else { return }
+                // One that isn't there any more, or not for me, must not go on as it was.
+                for key in keys { learn(found.first { $0.key == key }, about: key, from: ask) }
+            } catch {
+                // Only the state is missing then. Whoever looks next may ask again.
+                guard session == self.session else { return }
+                if asked.look == look { asked.keys.subtract(keys) }
+                if case JiraError.rateLimited(let wait) = error { quietUntil = Date.now.addingTimeInterval(wait) }
+            }
+        }.value
     }
 
     /// Nil when another login took over meanwhile.
@@ -354,7 +382,7 @@ public final class AppModel {
     public func markRead(_ id: Notice.ID) async { await markRead([id]) }
 
     /// In one go, so that none of them is left when the list is read next.
-    private func markRead(_ ids: [Notice.ID]) async {
+    public func markRead(_ ids: [Notice.ID]) async {
         guard let client, let cloudID else { return }
         // One that a banner opened may not be in the list.
         let read = Set(notices.filter(\.isRead).map(\.id))
@@ -484,8 +512,8 @@ public final class AppModel {
             var failure: Error?
             // Each on its own: without the comments the issue is still shown as it is now.
             do {
-                let issue = try await client.issue(link.key)
-                if isCurrent() { open?.issue = issue; recent?.add(issue.key, issue.summary) }
+                let ask = ask(), issue = try await client.issue(link.key)
+                if isCurrent() { open?.issue = issue; learn(hit(issue), about: issue.key, from: ask); recent?.add(issue.key, issue.summary) }
             } catch { failure = error }
             do {
                 let page = try await comments

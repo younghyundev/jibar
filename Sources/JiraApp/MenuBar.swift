@@ -7,6 +7,7 @@ import SwiftUI
 final class MenuBar: NSObject {
     private let session: Session
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    private var shown: (count: String?, mark: UnreadMark)?
     private lazy var window = MenuWindow(session: session) { [weak self] in self?.item.button?.highlight(false) }
 
     init(session: Session) {
@@ -18,16 +19,32 @@ final class MenuBar: NSObject {
         item.button?.action = #selector(toggle)
         item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         showCount()
+        // The mark may have been changed in the settings.
+        NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
     }
+
+    /// Comes on the thread of the change.
+    @objc private nonisolated func defaultsChanged() { Task { @MainActor in showMark() } }
 
     /// Now and after every change.
     private func showCount() {
         let count = withObservationTracking { session.model.unreadText } onChange: { [weak self] in
             Task { @MainActor in self?.showCount() }
         }
-        item.button?.title = count ?? ""
+        showMark()
         item.button?.setAccessibilityLabel(count.map { "Jibar, 안 읽은 알림 \($0)개" } ?? "Jibar")
         NSApp.dockTile.badgeLabel = count
+    }
+
+    private func showMark() {
+        let count = session.model.unreadText, mark = count == nil ? .none : UnreadMark.chosen
+        guard shown?.count != count || shown?.mark != mark else { return }
+        shown = (count, mark)
+        switch mark {
+        case .count: item.button?.title = count ?? ""
+        case .dot: item.button?.attributedTitle = NSAttributedString(string: "●", attributes: [.foregroundColor: NSColor.systemRed, .font: NSFont.systemFont(ofSize: 8), .baselineOffset: 2])
+        case .none: item.button?.title = ""
+        }
     }
 
     @objc func toggle() {

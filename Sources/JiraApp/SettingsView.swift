@@ -7,12 +7,13 @@ import UserNotifications
 enum Alerts {
     case unknown, notAsked, off, on
 
-    static let wantedKey = "banners", soundKey = "bannerSound", hidesNoteKey = "hidesAlertsNote", mutesWatchingKey = "mutesWatchedBanners"
+    static let wantedKey = "banners", soundKey = "bannerSound", hidesNoteKey = "hidesAlertsNote", mutesWatchingKey = "mutesWatchedBanners", styleKey = "bannerStyle"
     /// What is off is kept, so a kind that is new comes until it is turned off.
     static func mutedKey(_ kind: NoticeKind) -> String { "mutedBanner.\(kind.rawValue)" }
     static var filter: BannerFilter {
         BannerFilter(muted: Set(NoticeKind.allCases.filter { UserDefaults.standard.bool(forKey: mutedKey($0)) }), mutesWatching: UserDefaults.standard.bool(forKey: mutesWatchingKey))
     }
+    static var style: BannerStyle { UserDefaults.standard.string(forKey: styleKey).flatMap(BannerStyle.init) ?? .full }
     static var isWanted: Bool { UserDefaults.standard.object(forKey: wantedKey) as? Bool ?? true }
     static var sound: UNNotificationSound? { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true ? .default : nil }
 }
@@ -23,20 +24,19 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             Tab("일반", systemImage: "gearshape") { GeneralSettings(session: session) }
+            Tab("화면", systemImage: "paintbrush") { LookSettings() }
             Tab("알림", systemImage: "bell") { AlertSettings(session: session) }
             Tab("서치바", systemImage: "magnifyingglass") { SearchBarSettings(session: session) }
         }
     }
 }
 
-private extension View {
+extension View {
     func settingsPane() -> some View { formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true) }
 }
 
 struct GeneralSettings: View {
     let session: Session
-    @AppStorage(Zoom.key) private var zoom = 1.0
-    @AppStorage(Theme.key) private var theme = Theme.system
     @State private var showsLogin = false
     @State private var loginItem = LoginItem.status
     @State private var startError: String?
@@ -49,15 +49,6 @@ struct GeneralSettings: View {
                     LabeledContent("시스템 설정에서 허용해야 합니다") { Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() } }
                 }
                 if let startError { Text(startError).font(.callout).foregroundStyle(.red) }
-            }
-            Section("화면") {
-                Picker("테마", selection: $theme) {
-                    ForEach(Theme.allCases, id: \.self) { Text($0.name).tag($0) }
-                }
-                .onChange(of: theme) { theme.apply() }
-                Picker("글자 크기", selection: $zoom) {
-                    ForEach(Zoom.steps, id: \.self) { Text($0, format: .percent.precision(.fractionLength(0))).tag($0) }
-                }
             }
             UpdateSettings(session: session)
             Section("계정") {
@@ -93,6 +84,7 @@ struct AlertSettings: View {
     let session: Session
     @AppStorage(Alerts.wantedKey) private var wantsBanners = true
     @AppStorage(Alerts.soundKey) private var wantsSound = true
+    @AppStorage(Alerts.styleKey) private var style = BannerStyle.full
     @State private var testResult: String?
 
     var body: some View {
@@ -101,7 +93,10 @@ struct AlertSettings: View {
                 Toggle("새 알림을 배너로 받기", isOn: $wantsBanners)
                 Toggle("소리 내기", isOn: $wantsSound).disabled(!wantsBanners)
                 permission
-                LabeledContent("시험 알림") {
+            }
+            Section("배너 형식") {
+                BannerStyles(chosen: $style).disabled(!wantsBanners)
+                LabeledContent("이 형식으로 시험 알림") {
                     Button("보내기") { Task { testResult = await session.sendTestAlert() ?? "보냈습니다. 배너가 안 보이면 집중 모드를 확인하세요." } }.disabled(session.alerts != .on)
                 }
                 if let testResult { Text(testResult).font(.callout).foregroundStyle(.secondary) }
@@ -114,7 +109,8 @@ struct AlertSettings: View {
             }
             .disabled(!wantsBanners)
         }
-        .settingsPane()
+        // Taller than some screens; it scrolls instead.
+        .formStyle(.grouped).frame(width: 480, height: 620)
         .task { await session.checkAlerts() }
     }
 

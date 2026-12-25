@@ -13,97 +13,164 @@ struct DetailsPanel: View {
     private func canEdit(_ field: Details.Field) -> Bool { details.editable.contains(field) }
     private func save(_ edit: Edit) { Task { await model.edit(edit, of: issue, account: account) } }
 
+    @State private var today = Date.now
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 8) {
-                    StatusMenu(issue: issue, save: save)
-                    if model.saving(issue.key) != nil { ProgressView().controlSize(.small).accessibilityLabel("저장하는 중") }
-                }
-                VStack(alignment: .leading, spacing: 4) { people; plan; lists }
-                Divider()
-                VStack(alignment: .leading, spacing: 4) { facts }
+            VStack(alignment: .leading, spacing: 10) {
+                StatusMenu(issue: issue, isSaving: model.saving(issue.key) != nil, save: save)
+                DetailCard { people }
+                DetailCard { plan.padding(12) }
+                VStack(alignment: .leading, spacing: 12) { lists; parent; facts }.padding(.horizontal, 4).padding(.top, 6)
             }
             .disabled(model.saving(issue.key) != nil)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in today = .now }
     }
 
     @ViewBuilder private var people: some View {
-        Row("담당자") {
-            PickerButton(text: details.assignee?.name, person: details.assignee, canEdit: canEdit(.assignee)) { close in
-                PersonPicker(chosen: details.assignee, allowsNone: true, find: { try await model.people($0, assignableTo: issue.key) }) { close(); save(.assignee($0)) }
-            }
+        person("담당자", details.assignee, canEdit: canEdit(.assignee)) { close in
+            PersonPicker(chosen: details.assignee, allowsNone: true, find: { try await model.people($0, assignableTo: issue.key) }) { close(); save(.assignee($0)) }
         }
-        Row("보고자") {
-            PickerButton(text: details.reporter?.name, person: details.reporter, canEdit: canEdit(.reporter)) { close in
-                PersonPicker(chosen: details.reporter, allowsNone: false, find: { try await model.people($0, assignableTo: nil) }) { person in
-                    close()
-                    if let person { save(.reporter(person)) }
-                }
+        Divider().padding(.leading, 12)
+        person("보고자", details.reporter, canEdit: canEdit(.reporter)) { close in
+            PersonPicker(chosen: details.reporter, allowsNone: false, find: { try await model.people($0, assignableTo: nil) }) { person in
+                close()
+                if let person { save(.reporter(person)) }
             }
         }
     }
 
-    @ViewBuilder private var plan: some View {
-        Row("우선순위") {
-            ChoiceMenu(text: details.priority?.name, canEdit: canEdit(.priority), choices: details.priorities, chosen: details.priority.map { [$0] } ?? []) { item, isOn in
-                if isOn { save(.priority(item)) }
+    private func person(_ name: String, _ person: Choice?, canEdit: Bool, @ViewBuilder picker: @escaping (@escaping () -> Void) -> some View) -> some View {
+        HStack(spacing: 8) {
+            Text(name).scaledFont(12).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
+            Spacer(minLength: 0)
+            PickerButton(name: name, value: person?.name, canEdit: canEdit) {
+                DetailValue(text: person?.name, missing: canEdit ? "\(name) 지정" : "없음", person: person, isPerson: true, canEdit: canEdit)
+            } content: { picker($0) }
+        }
+        .padding(.leading, 12).padding(.trailing, canEdit ? 8 : 12).padding(.vertical, 7)
+    }
+
+    private var plan: some View {
+        let isDone = issue.statusCategory == "done"
+        let deadline = isDone ? nil : Deadline(start: details.start, due: details.due, today: today)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let deadline {
+                    Text(countdown(deadline.daysLeft)).scaledFont(17, .semibold).foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.primary)).fixedSize()
+                } else {
+                    Text(details.due == nil ? "기한 없음" : "일정").scaledFont(13, .medium).foregroundStyle(.secondary).fixedSize()
+                }
+                Spacer(minLength: 0)
+                if let sprint = details.sprint { Text(sprint).scaledFont(11).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help("스프린트: \(sprint)").accessibilityLabel("스프린트 \(sprint)") }
+            }
+            if let deadline, let share = deadline.share { TimeBar(share: share, color: deadline.daysLeft < 0 ? .red : .blue) }
+            Flow(spacing: 12) {
+                if details.hasStart { day("시작 날짜", details.start, canEdit: canEdit(.start)) { save(.start($0)) } }
+                day("기한", details.due, canEdit: canEdit(.due)) { save(.due($0)) }
             }
         }
-        if details.hasStart { Row("시작 날짜") { DayButton(day: details.start, canEdit: canEdit(.start)) { save(.start($0)) } } }
-        Row("기한") { DayButton(day: details.due, canEdit: canEdit(.due)) { save(.due($0)) } }
+    }
+
+    private func countdown(_ days: Int) -> String { days == 0 ? "오늘까지" : days > 0 ? "\(days)일 남음" : "\(-days)일 지남" }
+
+    private func day(_ name: String, _ day: String?, canEdit: Bool, save: @escaping (String?) -> Void) -> some View {
+        let date = day.flatMap(JiraDay.date), text = date.map(shortDay) ?? day
+        return VStack(alignment: .leading, spacing: 4) {
+            DetailName(name)
+            PickerButton(name: name, value: date.map(longDay) ?? day, canEdit: canEdit) {
+                DetailValue(text: text, missing: canEdit ? "날짜 추가" : "없음", canEdit: canEdit)
+            } content: { close in
+                DayPicker(day: date ?? .now, canClear: day != nil) { close(); save($0) }
+            }
+        }
     }
 
     @ViewBuilder private var lists: some View {
-        Row("컴포넌트") {
-            // The last one stays when Jira wants at least one.
-            ChoiceMenu(text: names(details.components), canEdit: canEdit(.components), choices: details.allComponents, chosen: details.components,
-                       keepsLast: details.needsComponent) { save(.component($0, isOn: $1)) }
+        HStack(alignment: .top, spacing: 8) {
+            block("우선순위") {
+                if canEdit(.priority), !details.priorities.isEmpty {
+                    ChoiceMenu(name: "우선순위", value: details.priority?.name, choices: details.priorities, chosen: details.priority.map { [$0] } ?? []) { item, isOn in
+                        if isOn { save(.priority(item)) }
+                    } label: { DetailValue(text: details.priority?.name, missing: "선택", canEdit: true) }
+                } else { DetailValue(text: details.priority?.name, canEdit: false).help(details.priority?.name ?? "").spoken("우선순위", details.priority?.name) }
+            }
+            block("컴포넌트") {
+                // The last one stays when Jira wants at least one.
+                tags("컴포넌트", details.components.map(\.name), canEdit: canEdit(.components) && !details.allComponents.isEmpty) {
+                    ChoiceMenu(name: "컴포넌트", value: names(details.components), choices: details.allComponents, chosen: details.components,
+                               keepsLast: details.needsComponent) { save(.component($0, isOn: $1)) } label: { PlusMark() }
+                }
+            }
         }
-        Row("수정 버전") {
-            // Released ones that are set stay in the list, so they can be taken off.
-            ChoiceMenu(text: names(details.versions), canEdit: canEdit(.versions),
-                       choices: details.versions.filter { !details.openVersions.contains($0) } + details.openVersions, chosen: details.versions) { save(.version($0, isOn: $1)) }
-        }
-        Row("레이블") {
-            PickerButton(text: details.labels.isEmpty ? nil : details.labels.joined(separator: ", "), canEdit: canEdit(.labels)) { close in
-                LabelPicker(chosen: details.labels, load: model.knownLabels) { close(); save(.label($0, isOn: $1)) }
+        HStack(alignment: .top, spacing: 8) {
+            block("레이블") {
+                tags("레이블", details.labels, canEdit: canEdit(.labels)) {
+                    PickerButton(name: "레이블", value: details.labels.isEmpty ? nil : details.labels.joined(separator: ", "), canEdit: true) { PlusMark() } content: { close in
+                        LabelPicker(chosen: details.labels, load: model.knownLabels) { close(); save(.label($0, isOn: $1)) }
+                    }
+                }
+            }
+            block("수정 버전") {
+                // Released ones that are set stay in the list, so they can be taken off.
+                let choices = details.versions.filter { !details.openVersions.contains($0) } + details.openVersions
+                tags("수정 버전", details.versions.map(\.name), canEdit: canEdit(.versions) && !choices.isEmpty) {
+                    ChoiceMenu(name: "수정 버전", value: names(details.versions), choices: choices, chosen: details.versions) { save(.version($0, isOn: $1)) } label: { PlusMark() }
+                }
             }
         }
     }
 
-    @ViewBuilder private var facts: some View {
+    private func block(_ name: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 5) { DetailName(name); content() }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func tags(_ name: String, _ names: [String], canEdit: Bool, @ViewBuilder add: () -> some View) -> some View {
+        if canEdit {
+            Flow {
+                ForEach(names, id: \.self) { Tag(text: $0) }
+                add()
+            }
+        } else {
+            Group {
+                if names.isEmpty { DetailValue(text: nil, canEdit: false) } else { Flow { ForEach(names, id: \.self) { Tag(text: $0) } } }
+            }
+            .spoken(name, names.isEmpty ? nil : names.joined(separator: ", "))
+        }
+    }
+
+    @ViewBuilder private var parent: some View {
         if let parent = details.parent {
-            Row("상위 항목") {
+            block("상위 항목") {
                 Button { model.openIssue(IssueLink(key: parent.key)) } label: {
-                    Text("\(parent.key) \(parent.summary)").multilineTextAlignment(.leading).valueShape()
+                    Text(parent.summary.isEmpty ? parent.key : parent.summary).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color(nsColor: .linkColor)).contentShape(.rect)
                 }
-                .buttonStyle(ValueStyle()).help(parent.summary)
+                .buttonStyle(.plain).scaledFont(12).pointerStyle(.link).help("\(parent.key) \(parent.summary)").accessibilityLabel("상위 항목 \(parent.key) \(parent.summary)")
             }
         }
-        if let type = issue.type { Row("유형") { Text(type).valueShape() } }
-        if let sprint = details.sprint { Row("스프린트") { Text(sprint).valueShape() } }
-        if let created = details.created { Row("만든 때") { Text(longTime(created)).valueShape() } }
-        if let updated = issue.updated { Row("바뀐 때") { Text(longTime(updated)).valueShape() } }
+    }
+
+    private var facts: some View {
+        let short = [issue.type, details.created.map { "\(nearDay($0)) 만듦" }, issue.updated.map { "\(nearDay($0)) 바뀜" }].compactMap { $0 }
+        let long = [issue.type.map { "유형: \($0)" }, details.created.map { "만든 때: \(longTime($0))" }, issue.updated.map { "바뀐 때: \(longTime($0))" }].compactMap { $0 }
+        return Text(short.joined(separator: " · ")).scaledFont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .help(long.joined(separator: "\n")).accessibilityLabel(long.joined(separator: ", "))
     }
 
     private func names(_ choices: [Choice]) -> String? { choices.isEmpty ? nil : choices.map(\.name).joined(separator: ", ") }
 }
 
-private struct Row<Content: View>: View {
-    @AppStorage(Zoom.key) private var zoom = 1.0
-    let name: String
-    let content: Content
-
-    init(_ name: String, @ViewBuilder content: () -> Content) { self.name = name; self.content = content() }
+private struct TimeBar: View {
+    let share: Double
+    let color: Color
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(name).foregroundStyle(.secondary).frame(width: 64 * zoom, alignment: .leading)
-            content
+        Capsule().fill(.quaternary).overlay(alignment: .leading) {
+            GeometryReader { space in Capsule().fill(color).frame(width: space.size.width * share) }
         }
-        .scaledFont(12).accessibilityElement(children: .contain)
+        .frame(height: 4).accessibilityHidden(true)
     }
 }
 
@@ -124,31 +191,15 @@ private extension View {
     func valueShape() -> some View { frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 4) }
 }
 
-private struct Value: View {
-    let text: String?
-    var person: Choice?
-    var canEdit = false
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if let person { Avatar(name: person.name, url: person.avatar) }
-            Text(text ?? "없음").foregroundStyle(text == nil ? .secondary : .primary).multilineTextAlignment(.leading)
-            if canEdit {
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
-            }
-        }
-        .valueShape()
-    }
-}
-
 private struct StatusMenu: View {
     let issue: Issue
+    let isSaving: Bool
     let save: (Edit) -> Void
+    private var color: Color { StatusLabel.color(issue.statusCategory) }
 
     var body: some View {
         if issue.details.moves.isEmpty {
-            StatusLabel(name: issue.status, category: issue.statusCategory).scaledFont(13)
+            label.background(color.opacity(0.13), in: .rect(cornerRadius: 10)).spoken("상태", issue.status)
         } else {
             Menu {
                 ForEach(issue.details.moves) { move in
@@ -156,69 +207,61 @@ private struct StatusMenu: View {
                         .disabled(move.needsMore)
                 }
                 if issue.details.moves.contains(where: \.needsMore) { Text("흐린 항목은 추가 입력이 필요해 브라우저에서만 바꿀 수 있습니다.") }
-            } label: {
-                HStack(spacing: 8) {
-                    StatusLabel(name: issue.status, category: issue.statusCategory)
-                    Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary).accessibilityHidden(true)
-                }
-                .scaledFont(13).padding(.horizontal, 12).padding(.vertical, 8)
-                .background(.quaternary, in: .rect(cornerRadius: 6)).contentShape(.rect)
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("상태 바꾸기")
+            } label: { label }
+                .menuStyle(.button).buttonStyle(ControlStyle(tint: color, radius: 10, rest: 0.13)).menuIndicator(.hidden).help("상태 바꾸기")
+                .accessibilityLabel("상태").accessibilityValue(issue.status)
         }
+    }
+
+    private var label: some View {
+        HStack(spacing: 8) {
+            StatusLabel(name: issue.status, category: issue.statusCategory)
+            Spacer(minLength: 0)
+            if isSaving { ProgressView().controlSize(.small).accessibilityLabel("저장하는 중") }
+            if !issue.details.moves.isEmpty { ChangeMark() }
+        }
+        .scaledFont(14).padding(.horizontal, 12).padding(.vertical, 10)
     }
 }
 
-private struct ChoiceMenu: View {
-    let text: String?
-    let canEdit: Bool
+private struct ChoiceMenu<Label: View>: View {
+    let name: String
+    let value: String?
     let choices: [Choice]
     let chosen: [Choice]
     var keepsLast = false
     let change: (Choice, Bool) -> Void
+    @ViewBuilder let label: Label
 
     var body: some View {
-        if canEdit, !choices.isEmpty {
-            Menu {
-                ForEach(choices) { item in
-                    let isOn = chosen.contains { $0.id == item.id }
-                    Toggle(item.name, isOn: Binding(get: { isOn }, set: { change(item, $0) })).disabled(keepsLast && isOn && chosen.count == 1)
-                }
-            } label: { Value(text: text, canEdit: true) }
-                .menuStyle(.button).buttonStyle(ValueStyle()).menuIndicator(.hidden)
-        } else {
-            Value(text: text)
-        }
+        Menu {
+            ForEach(choices) { item in
+                let isOn = chosen.contains { $0.id == item.id }
+                Toggle(item.name, isOn: Binding(get: { isOn }, set: { change(item, $0) })).disabled(keepsLast && isOn && chosen.count == 1)
+            }
+        } label: { label }
+            .menuStyle(.button).buttonStyle(ControlStyle()).menuIndicator(.hidden)
+            .help("\(name) 바꾸기").accessibilityLabel(name).accessibilityValue(value ?? "없음")
     }
 }
 
 /// A value that opens a small window to change it.
-private struct PickerButton<Content: View>: View {
-    let text: String?
-    var person: Choice?
+private struct PickerButton<Label: View, Content: View>: View {
+    let name: String
+    let value: String?
     let canEdit: Bool
+    @ViewBuilder let label: Label
     @ViewBuilder let content: (_ close: @escaping () -> Void) -> Content
     @State private var isOpen = false
 
     var body: some View {
         if canEdit {
-            Button { isOpen = true } label: { Value(text: text, person: person, canEdit: true) }
-                .buttonStyle(ValueStyle())
+            Button { isOpen = true } label: { label }
+                .buttonStyle(ControlStyle())
                 .popover(isPresented: $isOpen, arrowEdge: .leading) { content { isOpen = false } }
+                .help(value.map { "\($0) (\(name) 바꾸기)" } ?? "\(name) 바꾸기").accessibilityLabel(name).accessibilityValue(value ?? "없음")
         } else {
-            Value(text: text, person: person)
-        }
-    }
-}
-
-private struct DayButton: View {
-    let day: String?
-    let canEdit: Bool
-    let save: (String?) -> Void
-
-    var body: some View {
-        PickerButton(text: day.map { text in JiraDay.date(text).map(longDay) ?? text }, canEdit: canEdit) { close in
-            DayPicker(day: day.flatMap(JiraDay.date) ?? .now, canClear: day != nil) { close(); save($0) }
+            label.help(value ?? "").spoken(name, value)
         }
     }
 }
@@ -336,4 +379,9 @@ private struct PickerRow: View {
 
 private let korean = Locale(identifier: "ko_KR")
 func longDay(_ date: Date) -> String { date.formatted(Date.FormatStyle(locale: korean).year().month().day()) }
+/// Without the year in this year.
+func shortDay(_ date: Date) -> String {
+    Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? date.formatted(Date.FormatStyle(locale: korean).month().day()) : longDay(date)
+}
+func nearDay(_ date: Date) -> String { Calendar.current.isDateInToday(date) ? "오늘" : Calendar.current.isDateInYesterday(date) ? "어제" : shortDay(date) }
 func longTime(_ date: Date) -> String { date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: korean)) }

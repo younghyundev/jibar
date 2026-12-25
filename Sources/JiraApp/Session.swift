@@ -278,8 +278,7 @@ final class Session {
     /// Returns what went wrong, or nil.
     func sendTestAlert() async -> String? {
         let content = UNMutableNotificationContent()
-        content.title = "Jibar 시험 알림"
-        content.body = "새 알림이 오면 이렇게 보입니다."
+        content.show(BannerStyle.sample(actor: nil, message: "시험 알림입니다", title: "여기에 티켓 제목이 나옵니다", excerpt: "여기에 댓글 내용이 나옵니다"), as: Alerts.style)
         content.sound = Alerts.sound
         do { try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: content, trigger: nil)) } catch { return error.localizedDescription }
         return nil
@@ -290,9 +289,7 @@ final class Session {
         let filter = Alerts.filter, notices = notices.filter { filter.wants($0, me: model.me) }
         for notice in notices.prefix(Self.bannerLimit) {
             let content = UNMutableNotificationContent()
-            content.title = [notice.actor, notice.message].compactMap { $0 }.joined(separator: " ")
-            content.subtitle = notice.title
-            content.body = notice.excerpt ?? ""
+            content.show(notice, as: Alerts.style)
             content.sound = Alerts.sound
             content.userInfo = ["notice": notice.id, "url": notice.url?.absoluteString ?? ""]
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
@@ -301,5 +298,12 @@ final class Session {
         let content = UNMutableNotificationContent()
         content.title = "새 알림이 \(notices.count - Self.bannerLimit)개 더 있습니다"
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "more", content: content, trigger: nil))
+    }
+}
+
+private extension UNMutableNotificationContent {
+    func show(_ notice: Notice, as style: BannerStyle) {
+        let text = style.text(for: notice)
+        title = text.title; subtitle = text.subtitle; body = text.body
     }
 }

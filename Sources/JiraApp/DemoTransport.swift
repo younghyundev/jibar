@@ -26,12 +26,16 @@ struct DemoTransport: Transport {
             comment("2", "이하늘", "네, 오늘 안에 반영하겠습니다. <a href=\"https://demo.atlassian.net/browse/DEMO-7\">DEMO-7</a>도 함께 볼게요.", parent: 1),
             comment("1", "박가람", "<p>표 정렬이 깨져 보여요.</p><ul><li>Safari에서만 재현</li><li>폭 1024 이하</li></ul>")]]
         default: ["key": url.lastPathComponent, "fields": [
-            "summary": "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "status": ["name": "작업 중", "statusCategory": ["key": "indeterminate"]],
+            "summary": url.lastPathComponent == "DEMO-2" ? "상담 첨부 개선" : "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", "status": url.lastPathComponent == "DEMO-7" ? ["name": "완료", "statusCategory": ["key": "done"]] : ["name": "작업 중", "statusCategory": ["key": "indeterminate"]] as [String: Any],
             "issuetype": ["name": "작업"], "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
-            "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": "2026-12-31", "labels": ["web"],
+            "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": JiraDay.text(.now.addingTimeInterval(6 * 86400)), "labels": ["web"],
+            "customfield_1": JiraDay.text(.now.addingTimeInterval(-3 * 86400)), "customfield_2": [["name": "스프린트 12", "state": "active"]],
+            "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : ["key": "DEMO-2", "fields": ["summary": "상담 첨부 개선"]] as Any,
             "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
             "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))],
-            "editmeta": ["fields": ["assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]], "labels": ["operations": ["add", "remove"]],
+            "editmeta": ["fields": ["assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]],
+                "customfield_1": ["name": "시작 날짜", "schema": ["custom": "demo:datepicker"], "operations": ["set"]], "customfield_2": ["name": "스프린트", "schema": ["custom": "demo:gh-sprint"]],
+                "fixVersions": ["operations": ["add", "remove"], "allowedValues": [["id": "1", "name": "1.4.0"]]], "labels": ["operations": ["add", "remove"]],
                 "priority": ["operations": ["set"], "allowedValues": [["id": "2", "name": "High"], ["id": "3", "name": "Medium"]]],
                 "components": ["operations": ["add", "remove"], "allowedValues": [["id": "1", "name": "FE"], ["id": "2", "name": "BE"]]]]],
             "transitions": [["id": "1", "name": "검수 요청", "to": ["name": "검수 중"]], ["id": "2", "name": "완료", "to": ["name": "완료"]]]]

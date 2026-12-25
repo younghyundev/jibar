@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import JiraCore
 
@@ -24,6 +25,18 @@ import Testing
         transport.on("JiraAppInbox", inbox([("c", "read"), ("b", "unread"), ("a", "unread")]))
         await model.refresh(); await model.refresh()
         #expect(fresh == ["b"] && model.unreadCount == 2)
+    }
+
+    @Test func anEmptyListMeansNothingBeforeTheFirstAnswer() async {
+        // The view has to hear of it, though the list stays as empty as it was.
+        await confirmation { heard in
+            withObservationTracking { #expect(!model.hasLooked) } onChange: { heard() }
+            await start([])
+            #expect(await waitUntil { model.hasLooked })
+        }
+        // Another login starts over.
+        model.connect(client(transport))
+        #expect(!model.hasLooked)
     }
 
     @Test func openingANoticeReadsItAndShowsTheIssue() async {

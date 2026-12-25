@@ -2,6 +2,8 @@
 
 [한국어](README.md)
 
+![The Jibar logo and a pink dinosaur standing on the search bar](assets/hero.png)
+
 Jibar is a macOS app that lets you open a search bar with a keyboard shortcut, find Jira issues, and open them from any app. You can view notifications and your work from the menu bar, and read and write issues and comments. The app's interface is in Korean.
 
 Unofficial app. Not affiliated with Atlassian.
@@ -60,7 +62,7 @@ When the search bar is empty, it shows recently viewed tickets. Ticket numbers a
 
 In the Search bar (서치바) tab in settings, choose a folder containing Git repositories. When you open the search bar, up to three tickets from **Branches in progress** (작업 중인 브랜치) appear above **Recently viewed tickets** (최근 본 티켓). Branch names must contain a ticket number, as in `feature/ABC-123-login`. The app reads repositories up to two levels below the selected folder and their worktrees. It shows branches you committed to or switched to in the last 30 days, most recent first. This works with any terminal or editor, and the app only reads repository files. The search bar shows up to eight branch and recently viewed tickets combined.
 
-Click the bell in the menu bar to view unread notifications. Select a notification or click **Open window** (창 열기) to open the main window. Closing the window leaves the app in the menu bar. To quit, choose **Quit** (종료) from the menu.
+Click the dinosaur in the menu bar to view unread notifications. Select a notification or click **Open window** (창 열기) to open the main window. Closing the window leaves the app in the menu bar. To quit, choose **Quit** (종료) from the menu.
 
 The left sidebar and menu bar window have Notifications (알림) and My work (내 작업) tabs. My work shows up to 100 of the most recently updated, unfinished issues assigned to you, grouped by status. Select an item in the menu bar to open it in the app window.
 

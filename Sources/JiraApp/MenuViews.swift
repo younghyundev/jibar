@@ -8,7 +8,7 @@ struct MenuLabel: View {
     var body: some View {
         let count = session.model.unreadText
         HStack {
-            Image(systemName: "bell")
+            Image(nsImage: Dinosaur.menuImage)
             if let count { Text(count) }
         }
         .accessibilityLabel(count.map { "Jibar, 안 읽은 알림 \($0)개" } ?? "Jibar")
@@ -52,8 +52,12 @@ struct MenuPanel: View {
     @ViewBuilder private var notices: some View {
         let unread = model.notices.filter { !$0.isRead }
         if unread.isEmpty {
-            Text(model.listError ?? (model.usesFallback ? "알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다" : model.hasMoreUnread ? "안 읽은 알림을 더 불러오는 중…" : "안 읽은 알림이 없습니다"))
-                .foregroundStyle(.secondary).padding(16)
+            // Only once all is known to be read.
+            if model.hasLooked, !model.isMarkingAll, model.listError == nil, !model.usesFallback, !model.hasMoreUnread {
+                Dinosaur.picture(width: 56).frame(maxWidth: .infinity).padding(.top, 20)
+            }
+            Text(model.isMarkingAll ? "읽음으로 바꾸는 중…" : model.listError ?? (!model.hasLooked ? "알림을 불러오는 중…" : model.usesFallback ? "알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다" : model.hasMoreUnread ? "안 읽은 알림을 더 불러오는 중…" : "안 읽은 알림이 없습니다"))
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
         } else {
             MarkAllBar(model: model).padding(.horizontal, 12).padding(.vertical, 8)
             Divider()

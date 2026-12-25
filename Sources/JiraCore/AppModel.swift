@@ -30,6 +30,8 @@ public final class AppModel {
     public private(set) var usesFallback = false
     public private(set) var hasMoreUnread = false
     public private(set) var listError: String?
+    /// Whether a list has come at all since the login: an empty one means nothing before that.
+    public private(set) var hasLooked = false
     public private(set) var selectedID: Notice.ID?
     public private(set) var open: OpenIssue?
     public var tab = Tab.notices
@@ -141,7 +143,7 @@ public final class AppModel {
         recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
         work = nil; workError = nil; labels = nil; me = nil
-        listError = nil; usesFallback = false; hasMoreUnread = false
+        listError = nil; usesFallback = false; hasMoreUnread = false; hasLooked = false
         phase = .ready
         if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url) }
         polling = Task { [weak self] in
@@ -237,6 +239,7 @@ public final class AppModel {
         }
         hasMoreUnread = inbox.hasMoreUnread
         usesFallback = fallback
+        hasLooked = true
         if !fallback, let id = pendingRead { pendingRead = nil; Task { await markRead(id) } }
         if !fresh.isEmpty { onNew(fresh) }
     }

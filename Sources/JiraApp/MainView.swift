@@ -18,7 +18,11 @@ struct MainView: View {
         case .starting:
             ProgressView("키체인에서 로그인 정보를 읽는 중…").frame(maxWidth: .infinity, maxHeight: .infinity)
         case .needsLogin:
-            LoginView(session: session).frame(width: 400).frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 24) {
+                Dinosaur.picture(width: 96)
+                LoginView(session: session).frame(width: 400)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .ready:
             NavigationSplitView(columnVisibility: $columns) {
                 Sidebar(session: session).navigationSplitViewColumnWidth(min: 220, ideal: 330, max: 560)
@@ -176,7 +180,7 @@ struct NoticeList: View {
             }
         }
         .overlay {
-            if model.notices.isEmpty, model.listError == nil { Text("알림이 없습니다").foregroundStyle(.secondary) }
+            if model.notices.isEmpty, model.listError == nil { Text(model.hasLooked ? "알림이 없습니다" : "알림을 불러오는 중…").foregroundStyle(.secondary) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let text = model.listError ?? (model.usesFallback ? "알림함을 읽지 못해 최근에 바뀐 내 이슈를 보여 줍니다. 일부 알림은 빠질 수 있습니다." : nil) {
@@ -330,7 +334,9 @@ struct DetailView: View {
                 if let url = notice.url { Button("브라우저에서 열기") { openInBrowser(url) } }
             }
         } else {
-            ContentUnavailableView("알림이나 작업을 선택하세요", systemImage: "bell")
+            ContentUnavailableView {
+                Label { Text("알림이나 작업을 선택하세요") } icon: { Dinosaur.picture(width: 96) }
+            }
         }
     }
 }

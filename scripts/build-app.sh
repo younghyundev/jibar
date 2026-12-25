@@ -14,7 +14,8 @@ case "${1:-}" in
 esac
 "${build[@]}"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp "$("${build[@]}" --show-bin-path)/JiraApp" "$app/Contents/MacOS/JiraApp"
 # The identifier stays that of the app's first name: the Keychain item, settings and permissions hang on it.
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -23,6 +24,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.jira-app</string>
 <key>CFBundleName</key><string>Jibar</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleExecutable</key><string>JiraApp</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>

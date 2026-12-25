@@ -4,7 +4,23 @@
 
 Unofficial app. Not affiliated with Atlassian. Atlassian과 관계없는 비공식 앱이다.
 
+## 설치
+
+macOS 15 이상에서 쓸 수 있으며 Apple 칩과 인텔 칩을 지원한다.
+
+```sh
+brew install --cask younghyundev/tap/jibar
+```
+
+Apple 공증을 받지 않은 앱이라 cask가 설치할 때 macOS의 격리(quarantine) 표시를 지워 앱을 열 수 있게 한다. 업데이트는 다음 명령으로 한다. 업데이트한 뒤에는 키체인 접근 허용 창이 다시 나타날 수 있다.
+
+```sh
+brew upgrade --cask jibar
+```
+
 ## 요구 사항
+
+직접 빌드하려면 다음 환경이 필요하다.
 
 - macOS 15 이상
 - Xcode 16 이상
@@ -19,6 +35,14 @@ open "dist/Jibar.app"
 ```
 
 스크립트는 릴리스 빌드로 앱을 만들고 서명한다. 사용 가능한 코드 서명 인증서가 있으면 그 인증서를 쓰고, 없으면 임시 서명한다.
+
+## 배포용 패키지
+
+```sh
+scripts/package.sh <버전>
+```
+
+`dist/release/Jibar-<버전>.zip`을 만들고 체크섬을 출력한다. 개발 인증서 대신 임시(ad hoc) 서명한다. zip을 GitHub 릴리스 `v<버전>`에 올리고 tap의 `Casks/jibar.rb`에서 version과 sha256을 바꾼다.
 
 ## 로그인
 
@@ -37,6 +61,8 @@ open "dist/Jibar.app"
 메뉴 막대의 종을 누르면 읽지 않은 알림을 볼 수 있다. 알림을 선택하거나 **창 열기**를 누르면 메인 창이 열린다. 창을 닫아도 앱은 메뉴 막대에 남으며, 메뉴의 **종료**로 끝낼 수 있다.
 
 왼쪽 목록과 메뉴 막대 창에는 알림과 내 작업 탭이 있다. 내 작업은 내가 담당자이고 끝나지 않은 이슈를 상태별로 묶어 최근에 바뀐 100개까지 보여 준다. 메뉴 막대에서 항목을 선택하면 앱 창에서 열린다.
+
+읽은 알림은 흐리게 나온다.
 
 알림 탭과 메뉴 막대 창에서 **모두 읽음**을 누르고 확인하면 누른 시점까지 온 알림을 Jira에서도 읽음으로 바꾼다. 탭 옆 버튼으로 목록을 새로고침한다.
 
@@ -95,3 +121,4 @@ swift test
 - `Sources/JiraCore`: Jira 통신, 로그인 정보, 앱 상태와 이슈 본문 처리
 - `Sources/JiraApp`: SwiftUI 화면, 메뉴 막대, 알림과 데모 데이터
 - `scripts/build-app.sh`: 앱 번들 빌드와 서명
+- `scripts/package.sh`: 배포용 zip 생성과 체크섬 출력

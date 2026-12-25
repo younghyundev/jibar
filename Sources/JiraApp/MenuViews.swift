@@ -31,7 +31,7 @@ struct MenuPanel: View {
                 IconButton(name: "창 열기", icon: "macwindow", action: show)
                 IconButton(name: "새로고침", icon: "arrow.clockwise", action: session.refreshList)
                 Spacer()
-                IconButton(name: "설정", icon: "gearshape") { close(); session.showSettings() }
+                IconButton(name: "설정", icon: "gearshape") { session.showSettings(); close() }
                 IconButton(name: "종료", icon: "power") { NSApp.terminate(nil) }
             }
             .padding(8)
@@ -83,8 +83,9 @@ struct MenuPanel: View {
     }
 
     private func show() {
-        close()
+        // In this order: once the menu's window is gone, this app has less of a claim to come forward.
         session.showWindow()
+        close()
     }
 }
 
@@ -156,47 +157,5 @@ private struct MenuRow<Label: View>: View {
                 .background(.quaternary.opacity(isOver ? 1 : 0)).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { isOver = $0 }
-    }
-}
-
-struct LoginView: View {
-    let session: Session
-    var done: () -> Void = {}
-    @State private var site = ""
-    @State private var email = ""
-    @State private var token = ""
-    @State private var message: String?
-    @State private var isBusy = false
-    @State private var attempt: Task<Void, Never>?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Jira 로그인").font(.title2.bold())
-            Form {
-                TextField("사이트", text: $site, prompt: Text("회사이름.atlassian.net"))
-                TextField("이메일", text: $email)
-                SecureField("API 토큰", text: $token)
-            }
-            Link("API 토큰 만들기", destination: URL(string: "https://id.atlassian.com/manage-profile/security/api-tokens")!)
-            Text("토큰은 이 맥의 키체인에만 저장합니다.").font(.callout).foregroundStyle(.secondary)
-            if let message = message ?? session.model.listError { Text(message).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-            HStack {
-                Spacer()
-                Button(isBusy ? "확인하는 중…" : "로그인") {
-                    isBusy = true
-                    attempt = Task {
-                        let answer = await session.logIn(site: site, email: email, token: token)
-                        guard !Task.isCancelled else { return }
-                        message = answer
-                        if message == nil { token = ""; done() }
-                        isBusy = false
-                    }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(isBusy || site.isEmpty || email.isEmpty || token.isEmpty)
-            }
-        }
-        .onAppear { if site.isEmpty { site = session.savedSite } }
-        .onDisappear { attempt?.cancel() }
     }
 }

@@ -70,7 +70,7 @@ This creates `dist/release/Jibar-<version>.zip` and prints a checksum. It signs 
 
 ## Sign in
 
-Enter your Jira site, account email, and regular API token on the sign-in screen. You can create a token using the **Create API token** (API 토큰 만들기) link on the screen. After your sign-in is verified, the token is stored in this Mac's keychain.
+Enter your Jira site, account email, and regular API token on the sign-in screen. Click **Create** (만들기) next to the API token field to see the steps and the **Open Atlassian** (Atlassian 열기) button. Choose an expiration date when creating the token; tokens with scopes cannot be used. After your sign-in is verified, the token is stored in this Mac's keychain.
 
 You may see a prompt to allow keychain access when you first open the app. Allow access to read saved sign-in information. The site and email are stored in the app's settings. You can enter your sign-in information again in the app's settings.
 

@@ -47,11 +47,12 @@ final class QuickPanel: NSPanel {
     }
 
     private func choose() {
-        if search.needsLogin { close(); return logIn() }
+        if search.needsLogin { logIn(); return close() }
         Task {
             guard let link = await search.chosen(), isVisible else { return }
-            close()
+            // First: once the panel is gone, this app has less of a claim to come forward.
             open(link)
+            close()
         }
     }
 

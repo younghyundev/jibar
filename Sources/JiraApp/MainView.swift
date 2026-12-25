@@ -23,11 +23,7 @@ struct MainView: View {
         case .starting:
             ProgressView("키체인에서 로그인 정보를 읽는 중…").frame(maxWidth: .infinity, maxHeight: .infinity)
         case .needsLogin:
-            VStack(spacing: 24) {
-                Dinosaur.picture(width: 96)
-                LoginView(session: session).frame(width: 400)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            LoginScreen(session: session)
         case .ready:
             NavigationSplitView(columnVisibility: $columns) {
                 Sidebar(session: session).navigationSplitViewColumnWidth(min: 220, ideal: 330, max: 560)

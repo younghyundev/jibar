@@ -9,6 +9,11 @@ final class Session {
     let model = AppModel(defaults: CommandLine.arguments.contains("--demo") ? nil : .standard)
     /// Set by the main window, which is there at every launch. They work after it is closed too.
     @ObservationIgnored private var openWindow: (() -> Void)?
+    @ObservationIgnored private var comingForward: Task<Void, Never>?
+    /// This app is opening itself to come forward, which is no wish for the main window.
+    @ObservationIgnored private var reopening = Date.distantPast
+    /// The word of it may come after it is done.
+    var isReopening: Bool { abs(reopening.timeIntervalSinceNow) < 1 }
     @ObservationIgnored private var openSettings: (() -> Void)?
     @ObservationIgnored private var hidesFirstWindow = false
     @ObservationIgnored private let transport: Transport = CommandLine.arguments.contains("--demo") ? DemoTransport() : NetworkTransport()
@@ -118,12 +123,46 @@ final class Session {
 
     func showWindow() {
         openWindow?()
-        NSApp.activate()
+        comeForward("main")
     }
 
     func showSettings() {
-        NSApp.activate()
         openSettings?()
+        comeForward("com_apple_SwiftUI_Settings")
+    }
+
+    /// Over the app being used. `activate` alone only asks, and macOS may leave the window behind that app.
+    private func comeForward(_ id: String) {
+        func raise() {
+            guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix(id) == true }) else { return }
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+        }
+        func front() -> pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        let before = front()
+        NSApp.unhide(nil)
+        NSApp.activate()
+        raise()
+        comingForward?.cancel()
+        comingForward = Task {
+            // Once it has been active, or another app has come to the front, what is in front is the user's choice.
+            for _ in 0..<10 {
+                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                // Becoming active gives the keyboard to the window that had it last.
+                if NSApp.isActive { return raise() }
+                let now = front()
+                if now != before, now != ProcessInfo.processInfo.processIdentifier { return }
+            }
+            raise()
+            // As a click in the Dock does it.
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            reopening = .now
+            _ = try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+            for _ in 0..<10 where !NSApp.isActive { try? await Task.sleep(for: .milliseconds(30)) }
+            if !Task.isCancelled { raise() }
+        }
     }
 
     /// From the menu: the answer stands in the settings.

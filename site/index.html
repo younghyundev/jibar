@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- head -->
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/src/style.css">
+<script type="module" src="/src/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#install" data-t="skip">설치로 건너뛰기</a>
+<header class="nav">
+  <a class="brand" href="#top"><img src="/icon.png" alt="" width="32" height="32">Jibar</a>
+  <nav><label class="language"><i data-icon="globe"></i><select id="language" aria-label="언어" data-t-label="language"><option value="ko" lang="ko">한국어</option><option value="en" lang="en">English</option></select><i data-icon="caret-down"></i></label><a class="quiet" href="https://github.com/younghyundev/jibar">GitHub</a><a class="button small" href="#install" data-t="install">설치하기</a></nav>
+</header>
+
+<main id="top">
+<section class="hero">
+  <h1 data-t="heroTitle">Mac에서 바로 여는 Jira 티켓</h1>
+  <p data-t="heroText">단축키로 티켓을 찾고 메뉴 막대에서 알림을 확인합니다.</p>
+  <div class="actions"><a class="button" href="#install" data-t="install">설치하기</a><a class="button plain" href="https://github.com/younghyundev/jibar" data-t="github">GitHub에서 보기</a></div>
+</section>
+
+<section class="tour" aria-label="Jibar 사용 장면" data-t-label="tour">
+  <div class="tour-pin">
+    <div class="frame" aria-hidden="true">
+      <div class="screen"><div class="desk" id="desk">
+        <div class="hills"><i></i><i></i><i></i><i></i></div>
+        <div class="menubar"><b>Jibar</b><span><bdi data-t="appFile">파일</bdi></span><span><bdi data-t="appEdit">편집</bdi></span><span><bdi data-t="appView">보기</bdi></span><span><bdi data-t="appGo">이동</bdi></span><span><bdi data-t="appWindow">윈도우</bdi></span><em></em>
+          <span class="tray" id="tray"><i class="mark"></i><span id="unread">3</span></span><i data-icon="wifi-high"></i><i data-icon="battery-high"></i><span><bdi data-t="appClock">오전 10:24</bdi></span></div>
+
+        <div class="win" id="win">
+          <aside class="side">
+            <div class="lights"><i></i><i></i><i></i></div>
+            <div class="find"><i data-icon="magnifying-glass"></i><bdi data-t="placeholder">티켓 번호나 제목</bdi></div>
+            <div class="tabs"><b><bdi data-t="appNotices">알림</bdi> <u data-count>3</u></b><span><bdi data-t="appWork">내 작업</bdi></span></div>
+            <div class="card on-0"><b data-t="login">로그인 화면 문구 수정</b><small class="s-todo">DEMO-3 · <span data-t="todo">대기 중</span></small><p><i class="face f3" data-initial="choi">최</i><b data-t="choi">최바다</b> <bdi data-t="appChanged">상태를 변경했습니다</bdi></p></div>
+            <div class="card on-1"><b data-t="settings">알림 설정 화면</b><small class="s-doing" id="card-status">DEMO-4 · <span data-t="doing">작업 중</span></small><p><i class="face f1" data-initial="park">박</i><b data-t="park">박가람</b> <span data-t="comment">문구를 확인해 주세요.</span></p></div>
+            <div class="card"><b data-t="notes">릴리즈 노트 정리</b><small class="s-todo">DEMO-9 · <span data-t="todo">대기 중</span></small><p><i class="face f2" data-initial="lee">이</i><b data-t="lee">이하늘</b> <span data-t="draftUp">초안을 올렸어요.</span></p></div>
+          </aside>
+          <div class="page">
+            <div class="bar"><i data-icon="caret-left"></i><i data-icon="caret-right"></i><div><b data-title></b><small data-key></small></div><em></em><i data-icon="link"></i><i data-icon="compass"></i><i data-icon="sidebar-simple" class="flip"></i></div>
+            <div class="doc doc-0"><h4 data-t="login">로그인 화면 문구 수정</h4><h5 data-t="background">배경</h5><div class="box" data-t="docBackground">비밀번호가 틀렸을 때 나오는 문구가 길어 두 줄로 꺾입니다.</div>
+              <h5 data-t="changes">바꿀 내용</h5><div class="box"><ul><li data-t="docChange1">한 문장으로 줄인다</li><li data-t="docChange2">다시 입력할 칸을 알려 준다</li></ul></div>
+              <h5 data-t="doneWhen">완료 조건</h5><div class="box checks"><p><i data-icon="check-square" data-weight="fill"></i><span data-t="docDone1">가장 좁은 화면에서도 한 줄로 보인다</span></p><p><i data-icon="square"></i><span data-t="docDone2">다크 모드에서도 잘 읽힌다</span></p></div></div>
+            <div class="doc doc-1"><h4 data-t="settings">알림 설정 화면</h4><h5 data-t="changes">바꿀 내용</h5><div class="box" data-t="settingsBody">받을 알림을 종류별로 고를 수 있게 합니다.</div>
+              <h5><bdi data-t="appComments">댓글</bdi></h5>
+              <div class="talk"><i class="face f1" data-initial="park">박</i><div><small><b data-t="park">박가람</b> <bdi data-t="appMin10">10분 전</bdi></small><p data-t="commentLong">문구를 확인해 주세요. 배너 이름이 조금 헷갈립니다.</p></div></div>
+              <div class="talk mine" id="sent"><div><small><bdi data-t="appNow">방금</bdi></small><p><span data-t="replyStart">확인했습니다. </span><mark>@<span data-t="lee">이하늘</span></mark><span data-t="replyEnd"> 같이 봐 주세요.</span></p></div></div></div>
+            <div class="composer" id="composer"><div class="mentions" id="mentions"><p id="mention-pick"><i class="face f2" data-initial="lee">이</i><span data-t="lee">이하늘</span></p><p><i class="face f3" data-initial="choi">최</i><span data-t="choi">최바다</span></p></div><p><span id="draft"></span><u class="caret"></u><span class="hint"><bdi data-t="appWrite">댓글 쓰기</bdi></span></p><b class="send" id="send"><bdi data-t="appSend">보내기</bdi></b></div>
+          </div>
+          <aside class="details">
+            <div class="status" id="status"><i></i><b data-status></b><i data-icon="caret-up-down"></i></div>
+            <div class="group"><p><bdi data-t="appAssignee">담당자</bdi><b id="assignee"><i class="face" data-face></i><span data-person></span><i data-icon="caret-up-down"></i></b></p><p><bdi data-t="appReporter">보고자</bdi><b><i class="face f1" data-initial="park">박</i><span data-t="park">박가람</span><i data-icon="caret-up-down"></i></b></p></div>
+            <div class="group due"><p><strong><bdi data-t="appLeft">6일 남음</bdi></strong><span data-t="sprint">스프린트 12</span></p><div class="line"><i></i></div><small><bdi data-t="appStart">시작 날짜</bdi><b><bdi data-t="appDay22">12월 22일</bdi></b></small><small><bdi data-t="appDue">기한</bdi><b><bdi data-t="appDay31">12월 31일</bdi></b></small></div>
+            <div class="pop" id="pop-status"><p data-t="todo">대기 중</p><p class="now" data-t="doing">작업 중</p><p id="pick-status" data-t="review">검수 중</p><p data-t="done">완료</p></div>
+            <div class="pop people" id="pop-person"><p class="now"><i class="face f2" data-initial="lee">이</i><span data-t="lee">이하늘</span></p><p id="pick-person"><i class="face f1" data-initial="park">박</i><span data-t="park">박가람</span></p><p><i class="face f3" data-initial="choi">최</i><span data-t="choi">최바다</span></p></div>
+          </aside>
+        </div>
+
+        <div class="menu" id="menu">
+          <div class="tabs"><b><bdi data-t="appNotices">알림</bdi> <u data-count>3</u></b><span><bdi data-t="appWork">내 작업</bdi></span></div>
+          <div class="card" id="menu-card"><b data-t="settings">알림 설정 화면</b><small class="s-doing">DEMO-4 · <span data-t="doing">작업 중</span></small><p><i class="face f1" data-initial="park">박</i><b data-t="park">박가람</b> <span data-t="comment">문구를 확인해 주세요.</span><time><bdi data-t="appMin10">10분 전</bdi></time></p><p><i class="face f2" data-initial="lee">이</i><b data-t="lee">이하늘</b> <span data-t="seen">저도 봤어요.</span><time><bdi data-t="appMin32">32분 전</bdi></time></p></div>
+          <div class="card"><b data-t="notes">릴리즈 노트 정리</b><small class="s-todo">DEMO-9 · <span data-t="todo">대기 중</span></small><p><i class="face f2" data-initial="lee">이</i><b data-t="lee">이하늘</b> <span data-t="draftUp">초안을 올렸어요.</span><time><bdi data-t="appYesterday">어제</bdi></time></p></div>
+          <div class="foot"><i data-icon="app-window"></i><bdi data-t="appOpen">Jibar 열기</bdi><em></em><i data-icon="gear-six"></i><i data-icon="dots-three"></i></div>
+        </div>
+
+        <div class="panel" id="panel"><div class="field"><i data-icon="magnifying-glass"></i><span id="typed"></span><u class="caret"></u><span class="hint"><bdi data-t="placeholder">티켓 번호나 제목</bdi></span></div><div class="rows" id="rows"></div></div>
+        <div class="keys" id="keys"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>J</kbd></div>
+        <div class="keys" id="enter"><kbd class="wide">return</kbd></div>
+        <div class="pointer" id="pointer"><i data-icon="cursor" data-weight="fill"></i></div>
+      </div></div>
+    </div>
+    <ol class="captions" id="captions">
+      <li><h2><span data-t="tour1">단축키로 티켓 찾기</span></h2><p data-t="tour1Text">⌃⌘J로 서치바를 열고 제목을 입력한 뒤 Return을 누릅니다.</p></li>
+      <li><h2><span data-t="tour2">메뉴 막대에서 알림 확인</span></h2><p data-t="tour2Text">공룡을 누르면 안 읽은 알림이 티켓별로 나옵니다. 제목을 누르면 티켓이 열리고 읽음 처리됩니다.</p></li>
+      <li><h2><span data-t="tour3">댓글에 답글 달기</span></h2><p data-t="tour3Text">댓글에 답글을 쓰고 @ 뒤에 이름을 입력해 사람을 멘션합니다.</p></li>
+      <li><h2><span data-t="tour4">티켓 정보 바꾸기</span></h2><p data-t="tour4Text">앱에서 상태와 담당자, 기한을 바꿉니다.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="play" id="play">
+  <h2 data-t="play">서치바 써 보기</h2>
+  <p class="lead" data-t="playText">티켓 번호나 제목을 입력해 보세요.</p>
+  <div class="panel live" id="live">
+    <div class="field"><i data-icon="magnifying-glass"></i><input id="query" type="text" placeholder="티켓 번호나 제목" aria-label="티켓 번호나 제목" data-t-placeholder="placeholder" data-t-label="placeholder" role="combobox" aria-expanded="true" aria-controls="live-rows" aria-autocomplete="list" autocomplete="off" spellcheck="false"></div>
+    <div class="rows"><p class="label" id="live-heading"></p><div id="live-rows" role="listbox" aria-label="검색 결과" data-t-label="results"></div></div>
+  </div>
+  <p class="unseen" id="found" role="status"></p>
+  <div class="ticket" id="ticket" hidden></div>
+</section>
+
+<section class="more" aria-label="그 밖의 기능" data-t-label="more">
+  <article class="tile theme"><div class="themes" role="radiogroup" aria-label="이 페이지의 화면 테마" data-t-label="themeLabel">
+    <button type="button" role="radio" data-theme="auto"><i class="mini auto"><b></b><b></b></i><span data-t="themeAuto">시스템 설정</span></button><button type="button" role="radio" data-theme="light"><i class="mini light"><b></b></i><span data-t="themeLight">라이트</span></button><button type="button" role="radio" data-theme="dark"><i class="mini dark"><b></b></i><span data-t="themeDark">다크</span></button></div>
+    <h3 data-t="theme">화면 테마</h3><p data-t="themeText">라이트, 다크, 시스템 설정 중에서 고릅니다.</p></article>
+  <article class="tile branch"><div class="git"><code><i data-icon="git-branch"></i>feature/demo-4-settings</code><i data-icon="arrow-down"></i><span><b data-t="settings">알림 설정 화면</b><small>DEMO-4 · admin</small></span></div>
+    <h3 data-t="branch">브랜치에서 티켓 찾기</h3><p data-t="branchText">Git 브랜치를 살펴 작업 중인 티켓을 찾습니다.</p></article>
+  <article class="tile update"><div class="fresh"><img src="/icon.png" alt="" width="64" height="64"><span><b data-t="updateReady">업데이트 준비됨</b><small data-t="updateReadyText">다시 시작하면 설치됩니다.</small></span></div>
+    <h3 data-t="update">자동 업데이트</h3><p data-t="updateText">새 버전을 확인하고 받아 둡니다. 다시 시작하거나 종료하면 업데이트됩니다.</p></article>
+  <article class="tile banner"><div class="notice"><img src="/icon.png" alt="" width="40" height="40"><span id="notice-text" aria-live="polite"></span></div>
+    <div class="segment" role="radiogroup" aria-label="배너 내용" data-t-label="bannerLabel"><button type="button" role="radio" data-banner="full" data-t="bannerFull">자세히</button><button type="button" role="radio" data-banner="short" data-t="bannerShort">간단히</button><button type="button" role="radio" data-banner="none" data-t="bannerNone">내용 숨김</button></div>
+    <h3 data-t="banner">알림 배너 설정</h3><p data-t="bannerText">배너로 받을 알림 종류와 내용 표시 방식을 고릅니다.</p></article>
+</section>
+
+<section class="trust">
+  <h2 data-t="trust">로그인 정보와 소스</h2>
+  <ul><li><i data-icon="key"></i><span data-t="trust1">API 토큰은 이 Mac의 키체인에만 저장합니다.</span></li><li><i data-icon="arrows-left-right"></i><span data-t="trust2">Jira 요청은 별도 서버를 거치지 않고 전송합니다.</span></li><li><i data-icon="code"></i><span data-t="trust3">소스 코드는 MIT 라이선스로 공개되어 있습니다.</span></li></ul>
+</section>
+
+<section class="install" id="install">
+  <h2 data-t="installTitle">Homebrew로 설치</h2>
+  <p class="lead" data-t="installText">터미널에서 아래 명령을 실행하세요.</p>
+  <div class="command"><code id="command">brew install --cask younghyundev/tap/jibar</code><button type="button" id="copy"><i data-icon="copy"></i><span data-t="copy">복사</span></button><span class="unseen" role="status" id="copied"></span></div>
+  <p class="fine" data-t="fine">한국어와 영어로 나옵니다. macOS 15 이상에서 쓸 수 있습니다. Apple 공증을 받지 않은 앱으로, cask가 설치할 때 격리 표시를 지웁니다.</p>
+</section>
+</main>
+
+<footer><span data-t="footer">Jibar는 Atlassian과 관계없는 비공식 앱입니다.</span><span class="links"><a href="%BASE_URL%licenses.txt" data-t="licenses">오픈소스 라이선스</a><a href="https://github.com/younghyundev/jibar">GitHub</a></span></footer>
+<canvas id="dino" width="256" height="256" aria-hidden="true"></canvas>
+</body>
+</html>

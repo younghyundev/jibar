@@ -1,5 +1,7 @@
 # Jibar
 
+[English](README.en.md)
+
 어느 앱에서든 단축키로 서치바를 띄워 Jira 이슈를 찾아 여는 macOS 앱이다. 메뉴 막대에서 알림과 내 작업을 보고 이슈와 댓글을 읽고 쓸 수 있다.
 
 Unofficial app. Not affiliated with Atlassian. Atlassian과 관계없는 비공식 앱이다.
@@ -122,3 +124,7 @@ swift test
 - `Sources/JiraApp`: SwiftUI 화면, 메뉴 막대, 알림과 데모 데이터
 - `scripts/build-app.sh`: 앱 번들 빌드와 서명
 - `scripts/package.sh`: 배포용 zip 생성과 체크섬 출력
+
+## 라이선스
+
+[MIT](LICENSE)

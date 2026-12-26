@@ -25,6 +25,7 @@ final class Session {
     private(set) var detailsRequests = 0
     let finder = PageFinder()
     let versionText = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    static let reportPage = URL(string: "https://github.com/younghyundev/jibar/issues/new")!
     static let helpPage = URL(string: "https://github.com/younghyundev/jibar" + (AppLanguage.running == .english ? "/blob/main/README.en.md" : "#readme"))!
     static let updatesKey = "updatesAutomatically"
     static var updatesItself: Bool { UserDefaults.standard.object(forKey: updatesKey) as? Bool ?? true }
@@ -343,7 +344,7 @@ final class Session {
             content.show(notice, as: Alerts.style)
             content.sound = Alerts.sound
             content.userInfo = ["notice": notice.id, "url": notice.url?.absoluteString ?? "", "account": model.client?.account ?? ""]
-            content.categoryIdentifier = BannerActions(for: notice, style: Alerts.style)?.rawValue ?? ""
+            content.categoryIdentifier = BannerActions(for: notice, style: Alerts.style, isOn: Alerts.hasActions)?.rawValue ?? ""
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
         }
         guard notices.count > Self.bannerLimit else { return }

@@ -220,10 +220,12 @@ import Testing
         func notice(_ source: Notice.Source, comment: String?, url: URL? = site.url) -> Notice {
             Notice(id: "1", source: source, date: nil, isRead: false, message: "", actor: nil, title: "", excerpt: nil, url: url, issue: IssueLink(key: "AB-1", commentID: comment))
         }
-        #expect(BannerActions(for: notice(.inbox, comment: "7"), style: .full) == .replyAndRead)
-        #expect(BannerActions(for: notice(.inbox, comment: nil), style: .short) == .read)
-        #expect(BannerActions(for: notice(.inbox, comment: "7"), style: .hidden) == nil)
-        #expect(BannerActions(for: notice(.inbox, comment: nil, url: nil), style: .full) == nil)
-        #expect(BannerActions(for: notice(.search, comment: nil), style: .full) == nil)
+        #expect(BannerActions(for: notice(.inbox, comment: "7"), style: .full, isOn: true) == .replyAndRead)
+        #expect(BannerActions(for: notice(.inbox, comment: nil), style: .short, isOn: true) == .read)
+        #expect(BannerActions(for: notice(.inbox, comment: "7"), style: .hidden, isOn: true) == nil)
+        #expect(BannerActions(for: notice(.inbox, comment: nil, url: nil), style: .full, isOn: true) == nil)
+        #expect(BannerActions(for: notice(.search, comment: nil), style: .full, isOn: true) == nil)
+        #expect(BannerActions(for: notice(.inbox, comment: "7"), style: .full, isOn: false) == nil)
+        #expect(BannerActions(for: notice(.inbox, comment: nil), style: .full, isOn: false) == nil)
     }
 }

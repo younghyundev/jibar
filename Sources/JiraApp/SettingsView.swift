@@ -7,13 +7,15 @@ import UserNotifications
 enum Alerts {
     case unknown, notAsked, off, on
 
-    static let wantedKey = "banners", soundKey = "bannerSound", hidesNoteKey = "hidesAlertsNote", mutesWatchingKey = "mutesWatchedBanners", styleKey = "bannerStyle"
+    static let wantedKey = "banners", soundKey = "bannerSound", hidesNoteKey = "hidesAlertsNote", mutesWatchingKey = "mutesWatchedBanners", styleKey = "bannerStyle", actionsKey = "bannerActions"
     /// What is off is kept, so a kind that is new comes until it is turned off.
     static func mutedKey(_ kind: NoticeKind) -> String { "mutedBanner.\(kind.rawValue)" }
     static var filter: BannerFilter {
         BannerFilter(muted: Set(NoticeKind.allCases.filter { UserDefaults.standard.bool(forKey: mutedKey($0)) }), mutesWatching: UserDefaults.standard.bool(forKey: mutesWatchingKey))
     }
     static var style: BannerStyle { UserDefaults.standard.string(forKey: styleKey).flatMap(BannerStyle.init) ?? .full }
+    /// Experimental, so off until it is turned on.
+    static var hasActions: Bool { UserDefaults.standard.bool(forKey: actionsKey) }
     static var isWanted: Bool { UserDefaults.standard.object(forKey: wantedKey) as? Bool ?? true }
     static var sound: UNNotificationSound? { UserDefaults.standard.object(forKey: soundKey) as? Bool ?? true ? .default : nil }
 }
@@ -27,6 +29,7 @@ struct SettingsView: View {
             Tab("화면", systemImage: "paintbrush") { LookSettings() }
             Tab("알림", systemImage: "bell") { AlertSettings(session: session) }
             Tab("서치바", systemImage: "magnifyingglass") { SearchBarSettings(session: session) }
+            Tab("실험적 기능", systemImage: "flask") { ExperimentalSettings(session: session) }
         }
     }
 }

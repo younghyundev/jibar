@@ -52,7 +52,7 @@ export function startTour() {
     say('#draft', draft)
     $('composer').classList.toggle('filled', draft !== '')
     $('mentions').classList.toggle('on', first.endsWith('@') && !state.picked)
-    $('sent').classList.toggle('on', state.sent > 0.5)
+    $('sent').classList.toggle('on', state.sent > 0.5); say('#talk-count', state.sent > 0.5 ? '3' : '2')
     $('pop-status').classList.toggle('on', state.popup === 1); $('pop-person').classList.toggle('on', state.popup === 2)
     $('pick-status').classList.toggle('hot', state.hot === 1); $('pick-person').classList.toggle('hot', state.hot === 2)
     $('pointer').style.transform = `translate(${state.x}px, ${state.y}px)`
@@ -84,6 +84,7 @@ export function startTour() {
   flip(18, { scene: 2 }); look(18, 1.8, 560, 570, 1.45); go(18.4, 1.6, 'composer', 0.3); click(20.1, { compose: 1 })
   type(20.6, 1.7, 'first', 1); go(22.4, 1.2, 'mention-pick'); click(23.7, { picked: 1 })
   type(24.2, 1.3, 'last', 1); go(25.3, 1.1, 'send'); click(26.5, { sent: 1, compose: 0 })
+  look(26.7, 0.8, 560, 570, 1.45, 515) // On a phone: from the send button back to the comment's face.
 
   flip(29, { scene: 3 }); look(29, 1.8, 930, 150, 1.6, 862, 350); go(29.2, 1.7, 'status', 0.7); click(31, { popup: 1 })
   go(31.6, 0.9, 'pick-status'); flip(32.1, { hot: 1 }); click(32.6, { popup: 0, hot: 0, status: 1 }); go(33.5, 1, 'assignee'); click(34.6, { popup: 2 })

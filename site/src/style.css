@@ -3,17 +3,17 @@
   --bg: #f7f7f9; --surface: #fdfdfe; --sunk: #ececf0; --ink: #1d1d22; --sub: #5e5e68; --line: rgb(29 29 34 / .1);
   --accent: #cf3a45; --accent-ink: #b92f3a; --tint: #ffe6e5;
   --wall: #ffdcda; --hill-1: #ffc6c5; --hill-2: #ffaeb0; --hill-3: #ff9599;
-  --glass: rgb(253 253 254 / .82); --side: #e6e5ea; --page: #f4f4f7; --field: rgb(29 29 34 / .07); --blue: #2f6fe4; --blue-soft: #dfe8fb;
+  --glass: rgb(253 253 254 / .82); --side: #e6e5ea; --page: #f4f4f7; --field: rgb(29 29 34 / .07); --blue: #2f6fe4; --blue-soft: #dfe8fb; --bubble: #f0f0f3;
   --shadow: 0 0 0 .5px rgb(60 20 24 / .16), 0 18px 48px rgb(80 24 30 / .2); --ease: cubic-bezier(.23, 1, .32, 1);
   color-scheme: light;
 }
 :root[data-theme=dark] { color-scheme: dark;
   --bg: #141417; --surface: #232329; --sunk: #2a2a31; --ink: #f1f1f4; --sub: #a9a9b3; --line: rgb(241 241 244 / .12); --accent-ink: #ff9a9d; --tint: #3b2226;
-  --wall: #2c1a1d; --hill-1: #3d2327; --hill-2: #532d32; --hill-3: #6c393f; --glass: rgb(40 40 46 / .86); --side: #29292f; --page: #1b1b1f; --field: rgb(241 241 244 / .09); --blue: #6f9ff5; --blue-soft: #26334d;
+  --wall: #2c1a1d; --hill-1: #3d2327; --hill-2: #532d32; --hill-3: #6c393f; --glass: rgb(40 40 46 / .86); --side: #29292f; --page: #1b1b1f; --field: rgb(241 241 244 / .09); --blue: #6f9ff5; --blue-soft: #26334d; --bubble: #313138;
   --shadow: 0 0 0 .5px rgb(255 255 255 / .16), 0 18px 48px rgb(0 0 0 / .5); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme]) { color-scheme: dark;
   --bg: #141417; --surface: #232329; --sunk: #2a2a31; --ink: #f1f1f4; --sub: #a9a9b3; --line: rgb(241 241 244 / .12); --accent-ink: #ff9a9d; --tint: #3b2226;
-  --wall: #2c1a1d; --hill-1: #3d2327; --hill-2: #532d32; --hill-3: #6c393f; --glass: rgb(40 40 46 / .86); --side: #29292f; --page: #1b1b1f; --field: rgb(241 241 244 / .09); --blue: #6f9ff5; --blue-soft: #26334d;
+  --wall: #2c1a1d; --hill-1: #3d2327; --hill-2: #532d32; --hill-3: #6c393f; --glass: rgb(40 40 46 / .86); --side: #29292f; --page: #1b1b1f; --field: rgb(241 241 244 / .09); --blue: #6f9ff5; --blue-soft: #26334d; --bubble: #313138;
   --shadow: 0 0 0 .5px rgb(255 255 255 / .16), 0 18px 48px rgb(0 0 0 / .5); } }
 
 *, ::before, ::after { box-sizing: border-box; }
@@ -68,8 +68,10 @@ h1 { font-size: clamp(2.3rem, 5.4vw, 4.2rem); } h2 { font-size: clamp(1.8rem, 3.
 .doc { position: absolute; inset: 46px 0 62px; padding: 18px 20px; opacity: 0; } .win:not(.second) .doc-0, .win.second .doc-1 { opacity: 1; }
 .doc h4 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; } .doc h5 { font-size: 12.5px; font-weight: 600; margin: 16px 0 6px 10px; } .box { background: var(--surface); border-radius: 11px; box-shadow: 0 0 0 .5px var(--line); padding: 11px 14px; } .box li { padding-left: 14px; position: relative; } .box li::before { content: ''; position: absolute; left: 2px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--sub); }
 .checks p { display: flex; align-items: center; gap: 8px; padding: 3px 0; } .checks i { font-size: 17px; color: var(--sub); } .checks p:first-child { color: var(--sub); } .checks p:first-child i { color: var(--blue); }
-.talk { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; } .talk .face { width: 26px; height: 26px; font-size: 12px; margin-top: 16px; } .talk p { background: var(--surface); box-shadow: 0 0 0 .5px var(--line); border-radius: 4px 14px 14px; padding: 8px 13px; margin-top: 2px; width: fit-content; max-width: 330px; }
-.talk.mine { justify-content: flex-end; text-align: right; opacity: 0; transform: translateY(16px); transition: opacity .2s, transform .28s var(--ease); } .talk.mine.on { opacity: 1; transform: none; } .talk.mine p { background: #2b66d9; color: #fff; border-radius: 14px 4px 14px 14px; box-shadow: none; text-align: left; } .talk mark { color: inherit; background: rgb(255 255 255 / .2); border-radius: 5px; padding: 1px 4px; }
+/* As in the app: comments on white below the grey description, one's own on the same side in light blue. */
+.doc-1 { display: flex; flex-direction: column; } .talks { flex: 1; margin: 18px -20px -18px; padding: 0 20px; background: var(--surface); } .doc .talks h5 { margin-left: 0; } .talks h5 span { font-weight: 400; color: var(--sub); } .day { text-align: center; font-size: 11px; color: var(--sub); }
+.talk { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; } .talk .face { width: 26px; height: 26px; font-size: 12px; } .talk p { background: var(--bubble); border-radius: 4px 14px 14px; padding: 8px 13px; margin-top: 2px; width: fit-content; max-width: 330px; }
+.talk.mine { opacity: 0; transform: translateY(16px); transition: opacity .2s, transform .28s var(--ease); } .talk.mine.on { opacity: 1; transform: none; } .talk.mine p { background: var(--blue-soft); } .talk.mine .face { background: var(--field); color: var(--sub); } .talk small b { font-size: 12.5px; color: var(--ink); margin-right: 3px; } .talk mark { color: color-mix(in srgb, var(--ink) 40%, var(--sub)); background: var(--field); border-radius: 20px; padding: 1px 4px; }
 .composer { position: absolute; left: 0; right: 0; bottom: 0; height: 62px; border-top: 1px solid var(--line); background: var(--page); padding: 11px 16px; display: flex; gap: 10px; align-items: center; } .composer > p { flex: 1; background: var(--field); border-radius: 9px; padding: 9px 12px; height: 38px; display: flex; align-items: center; white-space: pre; transition: box-shadow .16s; } .composer.on > p { box-shadow: 0 0 0 2px var(--accent); background: var(--surface); }
 .hint { color: var(--sub); } .filled .hint { display: none; } .caret { display: none; width: 1.5px; height: 1.25em; background: var(--accent); margin-left: 1px; } .composer.on .caret, .panel .caret { display: block; } .panel .field > .caret { margin-left: -11px; } .panel .field > .hint { margin-left: -9px; }
 .send { background: var(--accent); color: #fff; border-radius: 8px; padding: 8px 14px; opacity: 0; transition: opacity .16s; } .composer.on .send { opacity: 1; }

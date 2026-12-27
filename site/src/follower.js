@@ -54,7 +54,7 @@ export function startFollower(canvas) {
   }
 
   function pose(asleep) {
-    const { all, body, tail, legs, face, eyes, shadow } = dinosaur
+    const { all, body, tail, legs, face, eyes } = dinosaur
     all.rotation.y = -Math.PI / 2 + turn * (Math.PI / 2 - 0.56)
     all.rotation.z = climb * turn - run * 0.05 * turn
     body.position.y = Math.sin(clock * 2.2) * 0.05 + Math.abs(Math.sin(stride)) * run * 0.3
@@ -63,7 +63,6 @@ export function startFollower(canvas) {
     for (const { hip, phase } of legs) hip.rotation.z = Math.sin(stride + phase) * run * 0.85
     face.rotation.y = -0.4 * turn
     for (const eye of eyes) eye.scale.y = asleep || blink < 0 ? 0.05 : 0.42
-    shadow.scale.setScalar(1 / (1 + hop * 0.25)); shadow.material.opacity = 1 / (1 + hop * 0.6)
   }
 
   function follow(event) {

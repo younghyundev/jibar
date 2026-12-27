@@ -1,12 +1,11 @@
 import {
-  CanvasTexture, CapsuleGeometry, CatmullRomCurve3, Color, DirectionalLight, Group, HemisphereLight, Mesh, MeshBasicMaterial,
-  MeshPhysicalMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, SphereGeometry, TubeGeometry, Vector3, WebGLRenderer,
+  CapsuleGeometry, CatmullRomCurve3, Color, DirectionalLight, Group, HemisphereLight, Mesh,
+  MeshPhysicalMaterial, MeshStandardMaterial, PerspectiveCamera, Scene, SphereGeometry, TubeGeometry, Vector3, WebGLRenderer,
 } from 'three'
 
 // The app icon's dinosaur: one unit is 100 of the icon's grid, the middle of the bar is the origin and it looks along +x.
 const RADIUS = 1.6
 const FRONT = 2.5
-const FLOOR = -2.45
 
 /** A tube whose thickness goes from one radius to another. */
 function taperedTube(points, from, to) {
@@ -25,17 +24,6 @@ function taperedTube(points, from, to) {
   }
   geometry.computeVertexNormals()
   return geometry
-}
-
-function softShadow() {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 128
-  const context = canvas.getContext('2d'), fill = context.createRadialGradient(64, 64, 0, 64, 64, 64)
-  fill.addColorStop(0, 'rgba(60,20,20,.42)'); fill.addColorStop(1, 'rgba(60,20,20,0)')
-  context.fillStyle = fill; context.fillRect(0, 0, 128, 128)
-  const mesh = new Mesh(new PlaneGeometry(9.4, 1.5), new MeshBasicMaterial({ map: new CanvasTexture(canvas), transparent: true, depthWrite: false }))
-  mesh.position.set(0, FLOOR - 0.02, -1)
-  return mesh
 }
 
 export function buildDinosaur() {
@@ -76,13 +64,9 @@ export function buildDinosaur() {
     eye.lookAt(on(azimuth, 0.24, 5)); face.add(eye)
     return eye
   })
-  const smile = Array.from({ length: 13 }, (_, i) => { const t = i / 6 - 1; return on(t * 0.27, -0.27 + 0.13 * t * t, 0.01) })
-  face.add(new Mesh(new TubeGeometry(new CatmullRomCurve3(smile), 28, 0.095, 12), ink))
-  for (const end of [smile[0], smile.at(-1)]) { const dot = new Mesh(new SphereGeometry(0.095, 12, 10), ink); dot.position.copy(end); face.add(dot) }
   body.add(face)
 
-  const shadow = softShadow()
-  return { all, body, tail, legs, face, eyes, shadow }
+  return { all, body, tail, legs, face, eyes }
 }
 
 export function makeStage(canvas) {
@@ -93,6 +77,6 @@ export function makeStage(canvas) {
   const key = new DirectionalLight('#ffffff', 2.1); key.position.set(-5, 9, 9); scene.add(key)
   const rim = new DirectionalLight('#ffd9d6', 0.8); rim.position.set(7, 3, -4); scene.add(rim)
   const dinosaur = buildDinosaur()
-  scene.add(dinosaur.all, dinosaur.shadow)
+  scene.add(dinosaur.all)
   return { renderer, scene, camera, dinosaur }
 }

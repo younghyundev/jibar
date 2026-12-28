@@ -96,6 +96,8 @@
   "appWindow": "윈도우",
   "appClock": "오전 10:24",
   "appChanged": "상태를 변경했습니다",
+  "appWaits": "이 작업을 기다리는 일",
+  "appRelated": "관련된 일",
   "appComments": "댓글",
   "appMin10": "10분 전",
   "appMin32": "32분 전",

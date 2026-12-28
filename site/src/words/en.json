@@ -96,6 +96,8 @@
   "appWindow": "Window",
   "appClock": "10:24 AM",
   "appChanged": "changed the status",
+  "appWaits": "blocks",
+  "appRelated": "relates to",
   "appComments": "Comments",
   "appMin10": "10 min ago",
   "appMin32": "32 min ago",

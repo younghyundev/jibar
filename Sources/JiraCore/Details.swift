@@ -67,7 +67,7 @@ public struct Details: Equatable, Sendable {
     public init() {}
 }
 
-/// The issues that stand in one relation to an issue, such as "blocks", as Jira words it.
+/// The issues that stand in one relation to an issue, such as "blocks".
 public struct LinkGroup: Equatable, Sendable, Identifiable {
     public var id: String { name }
     public let name: String
@@ -186,13 +186,32 @@ extension Details {
 
     /// A link is told once, from one of its ends, and has a word for each.
     private static func links(_ value: Any?) -> [LinkGroup] {
-        (value as? [Object] ?? []).reduce(into: []) { groups, link in
+        let groups = (value as? [Object] ?? []).reduce(into: [LinkGroup]()) { groups, link in
             let type = link["type"] as? Object, isInward = link["inwardIssue"] is Object
             guard let issue = (link[isInward ? "inwardIssue" : "outwardIssue"] as? Object).flatMap(hit) else { return }
-            let name = type?[isInward ? "inward" : "outward"] as? String ?? type?["name"] as? String ?? localized("연결됨")
+            let name = (type?[isInward ? "inward" : "outward"] as? String ?? type?["name"] as? String).map(relation) ?? localized("연결됨")
             if let place = groups.firstIndex(where: { $0.name == name }) {
                 if !groups[place].issues.contains(where: { $0.key == issue.key }) { groups[place].issues.append(issue) }
             } else { groups.append(LinkGroup(name: name, issues: [issue])) }
+        }
+        // What has to be done before others comes first.
+        let first = ["is blocked by", "blocks"].map(relation)
+        return first.flatMap { name in groups.filter { $0.name == name } } + groups.filter { !first.contains($0.name) }
+    }
+
+    /// Jira has its own relations in English, whatever the account's language. Those a site made keep their words.
+    private static func relation(_ words: String) -> String {
+        switch words.lowercased() {
+        case "is blocked by": localized("이 작업을 막는 일")
+        case "blocks": localized("이 작업을 기다리는 일")
+        case "relates to": localized("관련된 일")
+        case "is duplicated by": localized("중복 티켓")
+        case "duplicates": localized("중복 원본")
+        case "is cloned by": localized("복제본")
+        case "clones": localized("복제 원본")
+        case "is caused by": localized("원인")
+        case "causes": localized("영향")
+        default: words
         }
     }
 

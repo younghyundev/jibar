@@ -64,10 +64,47 @@ import Testing
 
     @Test func namesEachEndOfALink() {
         let type = #""type":{"name":"Blocks","inward":"is blocked by","outward":"blocks"}"#
-        let json = #"{"fields":{"issuelinks":[{\#(type),"inwardIssue":\#(Self.short("AB-2"))},{\#(type),"inwardIssue":null,"outwardIssue":\#(Self.short("AB-3"))},{\#(type),"inwardIssue":\#(Self.short("AB-4"))},{\#(type),"inwardIssue":\#(Self.short("AB-2"))},{\#(type)},{"outwardIssue":\#(Self.short("AB-6"))}]}}"#
+        let json = #"{"fields":{"issuelinks":[{"type":{"name":"우리 관계","inward":"검토 대상","outward":"검토"},"outwardIssue":\#(Self.short("AB-7"))},{\#(type),"inwardIssue":null,"outwardIssue":\#(Self.short("AB-3"))},{\#(type),"inwardIssue":\#(Self.short("AB-2"))},{\#(type),"inwardIssue":\#(Self.short("AB-4"))},{\#(type),"inwardIssue":\#(Self.short("AB-2"))},{\#(type)},{"outwardIssue":\#(Self.short("AB-6"))}]}}"#
         let links = Details(issue: try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]).links
-        #expect(links.map(\.name) == ["is blocked by", "blocks", localized("연결됨")])
-        #expect(links.map { $0.issues.map(\.key) } == [["AB-2", "AB-4"], ["AB-3"], ["AB-6"]])
+        // Jira's own relations have a name of the app's; what holds others up comes first.
+        #expect(links.map(\.name) == [localized("이 작업을 막는 일"), localized("이 작업을 기다리는 일"), "검토", localized("연결됨")])
+        #expect(links.map { $0.issues.map(\.key) } == [["AB-2", "AB-4"], ["AB-3"], ["AB-7"], ["AB-6"]])
         #expect(links[0].issues[0].summary == "AB-2 제목")
+    }
+
+    private func page(_ links: [(String, String)]) -> String {
+        let items = links.map { #"{"type":{"inward":"\#($0.0)"},"inwardIssue":\#($0.1)}"# }.joined(separator: ",")
+        var issue = Issue(key: "AB-1", summary: "요약", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil,
+                          reporter: nil, updated: nil, description: .jira("<p>설명</p>"))
+        issue.details = Details(issue: try! JSONSerialization.jsonObject(with: Data(#"{"fields":{"issuelinks":[\#(items)]}}"#.utf8)) as! [String: Any])
+        return IssuePage.page(issue: issue, comments: CommentPage(comments: [], total: 0), focus: nil, site: site).html
+    }
+
+    @Test func showsLinksBelowTheTitle() throws {
+        #expect(!page([]).contains("<ul class=\"linked\""))
+        let html = page([("relates to", Self.short("AB-2", "done")), ("relates to", Self.short("AB-3", "indeterminate")), ("<b>", Self.short("AB-4"))])
+        let list = try #require(html.firstMatch(of: /<\/h1><ul class="linked".*?<\/ul>/.dotMatchesNewlines())).output
+        #expect(list.matches(of: /<li class="([^"]*)"><a href="https:\/\/[^"]*\/browse\/(AB-\d)"/).map { "\($0.output.2) \($0.output.1)" } == ["AB-3 first", "AB-2 over", "AB-4 first"])
+        // The relation stands once, but is told with each.
+        #expect(list.components(separatedBy: ">\(localized("관련된 일"))</span>").count == 2)
+        #expect(list.contains("aria-label=\"\(localized("관련된 일")), AB-2 제목, AB-2, 상태\""))
+        #expect(list.contains("&lt;b&gt;") && !list.contains("<b>") && list.contains("status blue") && !list.contains("more-links"))
+    }
+
+    /// Such as one this account may not see.
+    @Test func aLinkWithoutATitleShowsItsKeyOnce() {
+        let html = page([("relates to", #"{"key":"AB-2"}"#)])
+        #expect(html.contains("aria-label=\"\(localized("관련된 일")), AB-2\"") && html.contains("<span class=\"name\">AB-2</span><span class=\"key\"></span>"))
+    }
+
+    @Test func hidesManyLinksUntilAsked() throws {
+        func shown(_ count: Int) -> (rest: Int, hasMore: Bool) {
+            let html = page((2..<count + 2).map { ("relates to", Self.short("AB-\($0)")) })
+            return (html.components(separatedBy: "class=\"rest\"").count - 1, html.contains("<li class=\"more-links\">"))
+        }
+        #expect(shown(5) == (0, false))
+        #expect(shown(6) == (0, false))
+        #expect(shown(8) == (3, true))
+        #expect(IssuePage.action(URL(string: IssuePage.actionPrefix + "links")!) == .showAllLinks)
     }
 }

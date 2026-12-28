@@ -52,7 +52,7 @@ struct IssueWebView: NSViewRepresentable {
                 return action.navigationType == .other && action.request.url == parent?.client.site.url ? .allow : .cancel
             }
             if let url = action.request.url {
-                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if let action = IssuePage.action(url) { parent?.act(action) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
+                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if IssuePage.action(url) == .showAllLinks { webView.callAsyncJavaScript(IssuePage.showAllLinksScript, in: nil, in: .defaultClient) } else if let action = IssuePage.action(url) { parent?.act(action) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
             }
             return .cancel
         }
@@ -125,7 +125,7 @@ private extension IssuePage.Action {
     var title: String {
         switch self {
         case .reply: localized("답글")
-        case .menu: localized("더 보기")
+        case .menu, .showAllLinks: localized("더 보기")
         case .react: localized("웹에서 이모지 달기")
         case .edit: localized("수정")
         case .editOnWeb: localized("웹에서 수정")

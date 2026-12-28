@@ -92,8 +92,8 @@ struct DemoTransport: Transport {
     private static func short(_ key: String) -> [String: Any] { ["key": key, "fields": ["summary": issue(key).summary, "status": issue(key).state]] }
     private static func below(_ key: String) -> [[String: Any]] { key == "DEMO-1" ? ["DEMO-7", "DEMO-3"].map(short) : [] }
     private static func links(_ key: String) -> [[String: Any]] {
-        key == "DEMO-1" ? [["type": ["inward": "막혀 있음", "outward": "막고 있음"], "outwardIssue": short("DEMO-9")],
-                           ["type": ["inward": "관련 있음", "outward": "관련 있음"], "inwardIssue": short("DEMO-4")]] : []
+        key == "DEMO-1" ? [["type": ["inward": "relates to", "outward": "relates to"], "inwardIssue": short("DEMO-4")],
+                           ["type": ["inward": "is blocked by", "outward": "blocks"], "outwardIssue": short("DEMO-9")]] : []
     }
     private static func issue(_ key: String) -> DemoIssue { issues.first { $0.key == key } ?? issues[1] }
 

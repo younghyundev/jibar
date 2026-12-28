@@ -11,7 +11,7 @@ public enum IssuePage {
     static let actionPrefix = "jira-app:\(UUID().uuidString.lowercased())/"
 
     /// What the page's own links and the menu of a comment ask for.
-    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb }
+    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAllLinks }
 
     /// What the menu of a comment offers. Only one's own can be changed. A change already begun in the app goes on there.
     public static func menu(for comment: Comment, me: String?, hasChange: Bool = false) -> [Action] {
@@ -23,6 +23,7 @@ public enum IssuePage {
         guard url.absoluteString.hasPrefix(actionPrefix) else { return nil }
         let request = url.absoluteString.dropFirst(actionPrefix.count)
         if request == "issue" { return .showOnWeb }
+        if request == "links" { return .showAllLinks }
         guard let match = request.wholeMatch(of: /([a-z]+)\/([0-9]+)/) else { return nil }
         let id = String(match.output.2)
         return switch match.output.1 {
@@ -81,12 +82,41 @@ public enum IssuePage {
         <!doctype html><html lang="\(AppLanguage.running.rawValue)"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <section class="description"><h1 class="title">\(HTML.escape(issue.summary))</h1>\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
+        <section class="description"><h1 class="title">\(HTML.escape(issue.summary))</h1>\(links(issue.details.links, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
         <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty\">\(localized("댓글이 없습니다."))</p>" : list)
         </body></html>
         """
         return Page(html: html, bodies: bodies)
     }
+
+    private static let linkLimit = 5
+
+    /// The issues linked to this one, a line for each. Those past the limit wait for `showAllLinksScript`.
+    private static func links(_ groups: [LinkGroup], site: Site) -> String {
+        let lines = groups.flatMap { group in group.issues.openFirst.enumerated().map { (group.name, $0.offset == 0, $0.element) } }
+        guard !lines.isEmpty else { return "" }
+        // A line that says one more is there takes the room of that one.
+        let limit = lines.count == linkLimit + 1 ? lines.count : linkLimit
+        let items = lines.enumerated().map { place, line in
+            let (relation, isFirst, issue) = line, title = issue.summary.isEmpty ? issue.key : issue.summary
+            let color = switch issue.statusCategory { case "done": "green"; case "indeterminate": "blue"; default: "neutral" }
+            let classes = [isFirst ? "first" : nil, issue.statusCategory == "done" ? "over" : nil, place >= limit ? "rest" : nil].compactMap(\.self).joined(separator: " ")
+            let label = [relation, issue.summary, issue.key, issue.status].filter { !$0.isEmpty }.joined(separator: ", ")
+            return """
+            <li class="\(classes)"><a href="\(HTML.escape(site.issueURL(issue.key).absoluteString))" title="\(HTML.escape("\(issue.key) \(issue.summary)"))" aria-label="\(HTML.escape(label))">\
+            <span class="relation">\(isFirst ? HTML.escape(relation) : "")</span><span class="name">\(HTML.escape(title))</span><span class="key">\(issue.summary.isEmpty ? "" : HTML.escape(issue.key))</span>\
+            \(issue.status.isEmpty ? "<span></span>" : "<span class=\"status \(color)\">\(HTML.escape(issue.status))</span>")</a></li>
+            """
+        }.joined()
+        let more = lines.count > limit ? "<li class=\"more-links\"><a href=\"\(actionPrefix)links\">\(localized("\(lines.count - limit)개 더 보기"))</a></li>" : ""
+        return "<ul class=\"linked\" role=\"list\" aria-label=\"\(HTML.escape(localized("연결된 이슈")))\">\(items)\(more)</ul>"
+    }
+
+    /// Run by the app when all links are asked for. The keyboard goes on at the first that was hidden.
+    public static let showAllLinksScript = """
+    const list = document.querySelector('.linked');
+    list?.classList.add('all'); list?.querySelector('.rest a')?.focus({ preventScroll: true });
+    """
 
     /// As a literal of the script.
     private static let noDescription = String(decoding: (try? JSONEncoder().encode(localized("설명이 없습니다."))) ?? Data("''".utf8), as: UTF8.self)
@@ -258,6 +288,16 @@ public enum IssuePage {
     .title { font-size: 22px; line-height: 30px; margin: 0 0 12px; text-wrap: pretty; }
     a.edit { display: flex; width: fit-content; align-items: center; gap: 4px; margin-top: 16px; font-size: 12px; line-height: 16px; color: var(--subtlest); clear: both; } .edit .glyph { width: 14px; height: 14px; }
     .description { margin: -20px -24px 0; padding: 20px 24px; background: var(--page); line-height: 23px; text-wrap: pretty; } .description > .title { margin-bottom: 20px; text-wrap: balance; }
+    /* Below the title: what the issue is linked to, in columns the lines share. */
+    ul.linked { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto auto; column-gap: 10px; margin: -8px 0 20px; padding: 4px 0; list-style: none; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; }
+    .linked li, .linked a { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; } .linked li + li { margin: 0; } .linked li.first:not(:first-child) { border-top: 1px solid var(--border); }
+    .linked a, .linked a:visited { align-items: baseline; padding: 5px 14px; line-height: 20px; color: var(--text); } .linked a:hover { text-decoration: none; } .linked a:hover .name { text-decoration: underline; }
+    .linked :is(.relation, .key) { font-size: 12px; color: var(--subtlest); } .linked .key { white-space: nowrap; font-variant-numeric: tabular-nums; } .linked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .linked .over .name { color: var(--subtlest); }
+    .linked .status { text-align: center; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; } .linked:not(.all) .rest, .linked.all .more-links { display: none; }
+    .linked .more-links a { display: block; font-size: 12px; color: var(--link); }
+    @media (max-width: 480px) {
+        ul.linked { grid-template-columns: minmax(0, 1fr) auto; } .linked .relation { grid-column: 1 / -1; } .linked :is(.relation:empty, .key) { display: none; }
+    }
     .sec + .sec { margin-top: 20px; } .sec > :is(h1, h2, h3, h4, h5, h6) { margin: 0 12px 6px; font-size: 13px; line-height: 20px; text-wrap: balance; }
     .in { display: flow-root; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; padding: 12px 14px; } .in > :first-child { margin-top: 0; }
     .in :is(h1, h2, h3, h4, h5, h6) { font-size: 14px; line-height: 20px; margin-top: 20px; } .in :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }

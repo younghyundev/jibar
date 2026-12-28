@@ -40,26 +40,6 @@ struct ChildIssues: View {
     }
 }
 
-/// The issues linked to the open one, under what links them.
-struct LinkedIssues: View {
-    let model: AppModel
-    let groups: [LinkGroup]
-
-    var body: some View {
-        if !groups.isEmpty {
-            DetailCard {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(groups) { group in
-                        DetailName(group.name).padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 2)
-                        IssueRows(model: model, issues: group.issues, name: group.name)
-                    }
-                }
-                .padding(4)
-            }
-        }
-    }
-}
-
 /// Issues below each other; a click opens one. What is done comes last and steps back.
 private struct IssueRows: View {
     let model: AppModel

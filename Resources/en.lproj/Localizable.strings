@@ -335,6 +335,16 @@
 "먼저 만든 %lld개만 보여 줍니다." = "Showing only the %lld created first.";
 "%lld개 더 보기" = "Show %lld More";
 "연결됨" = "is linked to";
+"연결된 이슈" = "Linked issues";
+"이 작업을 막는 일" = "is blocked by";
+"이 작업을 기다리는 일" = "blocks";
+"관련된 일" = "relates to";
+"중복 티켓" = "is duplicated by";
+"중복 원본" = "duplicates";
+"복제본" = "is cloned by";
+"복제 원본" = "clones";
+"원인" = "is caused by";
+"영향" = "causes";
 "답글" = "Reply";
 "답글 쓰기" = "Write a reply";
 "답글이 새 댓글로 올라갔습니다" = "Your reply was posted as a new comment";

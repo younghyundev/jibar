@@ -244,7 +244,7 @@ struct DetailView: View {
                         case .edit(let id): model.startEdit(of: id)
                         case .delete(let id): if model.canDelete(id) { doomed = id }
                         case .showOnWeb: openInBrowser(client.site.issueURL(issue.key))
-                        case .menu: break
+                        case .menu, .showAllLinks: break
                         }
                     }
                     Divider()

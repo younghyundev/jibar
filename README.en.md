@@ -88,7 +88,7 @@ When you open the search bar, up to three tickets you are working on appear at t
 
 Click the dinosaur in the menu bar to view unread notifications grouped into cards by ticket. Click the ticket title at the top of a card to open the ticket in the app window and mark all notifications on the card as read. Click a notification line to mark only that notification as read. You can also click **Open Jibar** to open the app window. Closing the window leaves the app in the menu bar. To quit, choose **Quit Jibar** from the ⋯ menu.
 
-The left sidebar and menu bar window have Notifications and My Work tabs. Notifications are grouped into cards by ticket. My Work shows up to 100 of the most recently updated, unfinished tickets assigned to you, grouped by status. Status cards also show days remaining or overdue. Select an item to open it in the app window.
+The left sidebar and menu bar window have Notifications and My Work tabs. Notifications are grouped into cards by ticket. My Work shows up to 100 of the most recently updated, unfinished tickets assigned to you, grouped into cards by parent. Each card header shows the parent title, number, and status, even when the parent is not assigned to you. Click the header to open the parent. Tickets without a parent are grouped in the **No parent** card, and each row shows its status and the days remaining or overdue. Use the **By parent** menu above the list in the main window to switch to **By status**. The menu bar window follows the same selection. Select an item to open it in the app window. When you have no unread notifications but have tickets in progress, the menu bar window shows a link to them.
 
 When someone else changes a ticket, the notification list on the left and the menu bar window show each change on its own line. A notification shows up to three changes, such as **Due date Dec 24 → Dec 31** or **Status In Progress → In Review**, followed by a count like **and 2 more** if there are more. For long text such as the Description, it only says **Description edited**; for a title change, it shows only the new title.
 
@@ -156,7 +156,7 @@ Build the app before running the demo. If you start it with `swift run`, it exit
 - Only the 50 most recent comments are displayed.
 - Only `atlassian.net` sites are supported.
 - Image attachments are not yet supported.
-- You cannot add emoji reactions with an API token, and existing reactions do not appear in the app. Click **React on the Web** in the comment’s ⋯ menu to open that comment in a browser.
+- The names and pictures of people who reacted appear below comment bubbles. Jira does not tell API tokens which emoji was used, so the emoji itself does not appear. The app reads reactions through a feature Atlassian is testing, so they may not always appear. Click a reaction notification to open the comment it refers to. You cannot add emoji reactions with an API token. Click **React on the Web** in the comment’s ⋯ menu to open that comment in a browser.
 
 ## Source structure
 

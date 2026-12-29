@@ -9,6 +9,8 @@ struct MenuPanel: View {
     let resized: (CGFloat) -> Void
     @State private var tab = AppModel.Tab.notices
     @AppStorage(Zoom.key) private var zoom = 1.0
+    /// As chosen in the main window.
+    @AppStorage(WorkGrouping.key) private var grouping = WorkGrouping.parent
     private var model: AppModel { session.model }
     /// Leaves room for what stands above and below the list, so that its buttons are always within reach.
     private var listLimit: CGFloat { min(440, max(88, room - 220 * max(1, zoom))) }
@@ -50,10 +52,11 @@ struct MenuPanel: View {
         if unread.isEmpty {
             // Only once all is known to be read.
             if model.hasLooked, !model.isMarkingAll, model.listError == nil, !model.usesFallback, !model.hasMoreUnread {
-                Dinosaur.picture(width: 56).frame(maxWidth: .infinity).padding(.top, 20)
+                AllRead(underWay: model.underWay) { tab = .work }.task { if model.work == nil { await model.refreshWork() } }
+            } else {
+                Text(model.isMarkingAll ? localized("읽음으로 바꾸는 중…") : model.listError ?? (!model.hasLooked ? localized("알림을 불러오는 중…") : model.usesFallback ? localized("알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다") : localized("안 읽은 알림을 더 불러오는 중…")))
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
             }
-            Text(model.isMarkingAll ? localized("읽음으로 바꾸는 중…") : model.listError ?? (!model.hasLooked ? localized("알림을 불러오는 중…") : model.usesFallback ? localized("알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다") : model.hasMoreUnread ? localized("안 읽은 알림을 더 불러오는 중…") : localized("안 읽은 알림이 없습니다")))
-                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
         } else {
             let groups = NoticeGroup.groups(unread)
             let lines = groups.map { min($0.notices.count, NoticeCard.lineLimit) }.reduce(0, +)
@@ -78,9 +81,10 @@ struct MenuPanel: View {
         VStack(spacing: 0) {
             if model.work != nil, let error = model.workError { NoteBar(text: error) }
             if let work = model.work, !work.isEmpty {
-                MenuList(guess: (CGFloat(work.count) * 26 + CGFloat(model.workGroups.count) * 39) * zoom, limit: listLimit) {
-                    ForEach(model.workGroups) { group in
-                        WorkCard(model: model, group: group) { hit in model.tab = .work; model.openIssue(IssueLink(key: hit.key)); show() }
+                MenuList(guess: workHeight, limit: listLimit) {
+                    switch grouping {
+                    case .parent: ForEach(model.workFamilies) { family in FamilyCard(model: model, family: family, open: openWork) }
+                    case .status: ForEach(model.workGroups) { group in WorkCard(model: model, group: group) { hit in openWork(hit.key) } }
                     }
                 }
             } else {
@@ -90,10 +94,40 @@ struct MenuPanel: View {
         .task { await model.refreshWork() }
     }
 
+    /// About how high the list is.
+    private var workHeight: CGFloat {
+        let lines = (model.work?.count ?? 0) * 26
+        let heads = grouping == .parent ? model.workFamilies.count * 56 : model.workGroups.count * 39
+        return CGFloat(lines + heads) * zoom
+    }
+
+    private func openWork(_ key: String) { model.tab = .work; model.openIssue(IssueLink(key: key)); show() }
+
     private func show() {
         // In this order: once the menu's window is gone, this app has less of a claim to come forward.
         session.showWindow()
         close()
+    }
+}
+
+/// Nothing is left to read. What is under way comes next.
+private struct AllRead: View {
+    let underWay: Int?
+    let showWork: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Dinosaur.picture(width: 56)
+            Text("모두 확인했습니다").scaledFont(13, .semibold).padding(.top, 12)
+            if let underWay, underWay > 0 {
+                Button(action: showWork) {
+                    HStack(spacing: 4) { Text("작업 중인 티켓 \(underWay)개 보기"); Image(systemName: "chevron.right").scaledFont(9, .semibold).accessibilityHidden(true) }
+                        .scaledFont(12).foregroundStyle(.tint).padding(.horizontal, 8).padding(.vertical, 5).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.top, 20).padding(.bottom, 16)
     }
 }
 

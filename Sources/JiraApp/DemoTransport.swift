@@ -10,12 +10,14 @@ struct DemoTransport: Transport {
         let answer: Any = switch url.lastPathComponent {
         case "search" where url.path().hasSuffix("project/search"): ["values": [["key": "DEMO"]]]
         case "jql": ["issues": Self.issues.dropLast().map {
-            ["key": $0.key, "fields": ["summary": $0.summary, "status": $0.state, "updated": "2026-12-23T10:00:00.000+0900", "duedate": $0.due as Any]] as [String: Any]
+            ["key": $0.key, "fields": ["summary": $0.summary, "status": $0.state, "updated": "2026-12-23T10:00:00.000+0900", "duedate": $0.due as Any,
+                                       "parent": $0.parent.map(Self.short) as Any]] as [String: Any]
         }]
         case "search" where url.path().contains("/user/"): [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], ["accountId": "3", "displayName": "최바다"]]
         case "label": ["values": ["web", "app"]]
         case "bulkfetch": ["issues": Self.histories]
         case "tenant_info": ["cloudId": "demo"]
+        case "graphql" where request.httpBody.map { String(decoding: $0, as: UTF8.self).contains("JiraAppReactors") } == true: Self.reactors
         case "graphql": inbox
         case "myself": ["accountId": "1"]
         case _ where url.path().contains("/comment/"): comment("2", "이하늘", "")
@@ -25,7 +27,7 @@ struct DemoTransport: Transport {
             comment("4", "최바다", "배포는 다음 주입니다."),
             comment("2", "이하늘", "네, 오늘 안에 반영하겠습니다. <a href=\"https://demo.atlassian.net/browse/DEMO-7\">DEMO-7</a>도 함께 볼게요.", parent: 1),
             comment("1", "박가람", "<p>표 정렬이 깨져 보여요.</p><ul><li>Safari에서만 재현</li><li>폭 1024 이하</li></ul>")]]
-        default: ["key": url.lastPathComponent, "fields": [
+        default: ["key": url.lastPathComponent, "id": "1", "fields": [
             "summary": Self.issue(url.lastPathComponent).summary, "status": Self.issue(url.lastPathComponent).state,
             "issuetype": url.lastPathComponent == "DEMO-2" ? ["name": "에픽", "hierarchyLevel": 1] : ["name": "작업", "hierarchyLevel": 0],
             "subtasks": Self.below(url.lastPathComponent), "issuelinks": Self.links(url.lastPathComponent), "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
@@ -78,15 +80,16 @@ struct DemoTransport: Transport {
     private struct DemoIssue {
         let key, summary, status, category: String
         var daysLeft: Double?
+        var parent: String?
         var state: [String: Any] { ["name": status, "statusCategory": ["key": category]] }
         var due: String? { daysLeft.map { JiraDay.text(.now.addingTimeInterval($0 * 86400)) } }
     }
 
     private static let issues = [
         DemoIssue(key: "DEMO-7", summary: "첨부 목록 정렬", status: "완료", category: "done"),
-        DemoIssue(key: "DEMO-1", summary: "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", status: "작업 중", category: "indeterminate", daysLeft: 6),
+        DemoIssue(key: "DEMO-1", summary: "상담 목록에서 첨부가 없을 때 빈 상태를 보여 준다", status: "작업 중", category: "indeterminate", daysLeft: 6, parent: "DEMO-2"),
         DemoIssue(key: "DEMO-4", summary: "알림 설정 화면", status: "작업 중", category: "indeterminate", daysLeft: -2),
-        DemoIssue(key: "DEMO-3", summary: "로그인 화면 문구 수정", status: "대기 중", category: "new"),
+        DemoIssue(key: "DEMO-3", summary: "로그인 화면 문구 수정", status: "대기 중", category: "new", parent: "DEMO-2"),
         DemoIssue(key: "DEMO-9", summary: "릴리즈 노트 정리", status: "대기 중", category: "new", daysLeft: 0),
         // The parent of the others.
         DemoIssue(key: "DEMO-2", summary: "상담 첨부 개선", status: "작업 중", category: "indeterminate")]
@@ -124,16 +127,24 @@ struct DemoTransport: Transport {
         }
     }
 
+    private static var reactors: [String: Any] {
+        func people(_ names: [String]) -> [String: Any] {
+            ["edges": names.map { ["node": ["accountId": $0, "name": $0, "picture": $0 == "박가람" ? avatar : ""]] }]
+        }
+        return ["data": ["c0": people(["이하늘"]), "c1": people(["박가람", "최바다", "정가온"])]]
+    }
+
     private var inbox: [String: Any] {
         // Without a text it is an update.
         let rows = [("박가람", "댓글을 남겼습니다", 1, "표 정렬이 깨져 보여요.", "unread", 10), ("이하늘", "댓글을 남겼습니다", 1, "저도 같은 증상이 있어요.", "unread", 32),
-                    ("이하늘", "회원님을 멘션했습니다", 9, "@나 확인 부탁드려요", "unread", 150)]
+                    ("이하늘", "회원님을 멘션했습니다", 9, "@나 확인 부탁드려요", "unread", 150), ("최바다", "님이 회원님의 댓글에 반응했습니다", 9, "릴리즈 노트 초안을 올렸습니다.", "unread", 170)]
             + Self.updates.map { ($0.actor, "\($0.actor) 님이 작업을 업데이트했습니다", $0.issue, "", $0.state, $0.minutes) }
         let nodes = rows.enumerated().map { index, row -> [String: Any] in
             let document = "{\"type\":\"doc\",\"content\":[{\"type\":\"text\",\"text\":\"\(row.3)\"}]}"
             let isUpdate = row.3.isEmpty
+            let type = isUpdate ? "updated" : row.1.contains("반응") ? "reacted" : "created"
             return ["headNotification": ["notificationId": "\(index)", "timestamp": Self.time(row.5), "readState": row.4,
-                "content": ["type": isUpdate ? "updated" : "created", "message": row.1, "url": "https://demo.atlassian.net/browse/DEMO-\(row.2)\(isUpdate ? "" : "?focusedCommentId=1")",
+                "content": ["type": type, "message": row.1, "url": "https://demo.atlassian.net/browse/DEMO-\(row.2)\(isUpdate ? "" : "?focusedCommentId=1")",
                     "bodyItems": isUpdate ? [] : [["document": ["format": "ADF", "data": document]]], "entity": ["title": Self.issue("DEMO-\(row.2)").summary], "actor": ["displayName": row.0, "avatarURL": row.0 == "박가람" ? Self.avatar : ""]]]]
         }
         return ["data": ["notifications": ["recent": ["nodes": nodes], "unread": ["nodes": []], "markNotificationsByIdsAsRead": "ok"]]]

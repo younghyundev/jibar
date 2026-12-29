@@ -88,13 +88,15 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("이슈 찾기", text: $model.query, prompt: Text("티켓 번호나 제목"))
+            TextField("이슈 찾기", text: $model.query, prompt: Text("검색"))
                 .textFieldStyle(.plain).labelsHidden().focused($isFocused)
                 .onSubmit { Task { await model.goToQuery() } }
                 .onExitCommand { model.query = "" }
             if !model.query.isEmpty {
                 Button("지우기", systemImage: "xmark.circle.fill") { model.query = ""; isFocused = true }
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("지우기 (esc)")
+            } else if !isFocused {
+                Text(verbatim: "⇧⌘F").scaledFont(11).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
         }
         .scaledFont(13).padding(.horizontal, 8).padding(.vertical, 6)
@@ -236,7 +238,7 @@ struct DetailView: View {
                 if let issue = open.issue, let comments = open.comments, let client = model.client {
                     if session.finder.isShown { FindBar(finder: session.finder) }
                     IssueWebView(page: IssuePage.page(issue: issue, comments: comments, focus: open.focus, me: model.me, site: client.site),
-                                 focus: open.focus, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
+                                 focus: open.focus, reactors: open.reactors, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
                                  menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
                         switch action {
                         case .reply(let id): model.startReply(to: id)
@@ -247,6 +249,7 @@ struct DetailView: View {
                         case .menu, .showAllLinks: break
                         }
                     }
+                    .id(issue.key)
                     Divider()
                     Composer(model: model, key: open.link.key).id("\(open.link.key) \(model.editedComment(open.link.key) ?? "")")
                 } else if let error = open.error {

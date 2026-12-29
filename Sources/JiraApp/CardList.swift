@@ -58,15 +58,19 @@ struct NoticeList: View {
     }
 }
 
-/// My issues that aren't done, under the status each has.
+/// My issues that aren't done, under their parents or under the status each has.
 struct WorkList: View {
     let model: AppModel
+    @AppStorage(WorkGrouping.key) private var grouping = WorkGrouping.parent
 
     var body: some View {
-        let groups = model.workGroups, current = model.open?.link.key
-        CardList(entries: groups.flatMap(\.issues).map(\.key), current: current) { model.openIssue(IssueLink(key: $0)) } content: {
-            ForEach(groups) { group in
-                WorkCard(model: model, group: group, openKey: current) { if $0.key != current { model.openIssue(IssueLink(key: $0.key)) } }
+        let current = model.open?.link.key
+        CardList(entries: entries, current: current, go: open) {
+            switch grouping {
+            case .parent:
+                ForEach(model.workFamilies) { family in FamilyCard(model: model, family: family, openKey: current, open: open) }
+            case .status:
+                ForEach(model.workGroups) { group in WorkCard(model: model, group: group, openKey: current) { open($0.key) } }
             }
             if model.work?.count == JiraClient.workLimit {
                 Text("최근에 바뀐 \(JiraClient.workLimit)개만 보여 줍니다.").scaledFont(12).foregroundStyle(.secondary)
@@ -74,8 +78,52 @@ struct WorkList: View {
         }
         .overlay { WorkNote(model: model) }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if model.work != nil, let error = model.workError { NoteBar(text: error).padding(.bottom, 8) }
+            VStack(spacing: 0) {
+                if model.work != nil, let error = model.workError { NoteBar(text: error).padding(.bottom, 8) }
+                if let work = model.work, !work.isEmpty { WorkBar(count: work.count, grouping: $grouping) }
+            }
         }
         .task { await model.refreshWork() }
+    }
+
+    /// From top to bottom.
+    private var entries: [String] {
+        switch grouping {
+        case .parent: model.workFamilies.flatMap { [$0.parent?.key].compactMap(\.self) + $0.issues.map(\.key) }
+        case .status: model.workGroups.flatMap(\.issues).map(\.key)
+        }
+    }
+
+    private func open(_ key: String) { if key != model.open?.link.key { model.openIssue(IssueLink(key: key)) } }
+}
+
+enum WorkGrouping: String, CaseIterable {
+    case parent, status
+    static let key = "workGrouping"
+
+    var name: LocalizedStringKey { switch self { case .parent: "상위 항목별"; case .status: "상태별" } }
+}
+
+/// How many there are and what they are put together by.
+private struct WorkBar: View {
+    let count: Int
+    @Binding var grouping: WorkGrouping
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("작업 \(count)개").foregroundStyle(.secondary)
+            Spacer()
+            Menu {
+                Picker("묶기", selection: $grouping) { ForEach(WorkGrouping.allCases, id: \.self) { Text($0.name).tag($0) } }.pickerStyle(.inline).labelsHidden()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(grouping.name).fontWeight(.medium)
+                    Image(systemName: "chevron.up.chevron.down").scaledFont(9).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .padding(.horizontal, 6).padding(.vertical, 3).contentShape(.rect)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("묶는 기준 바꾸기")
+        }
+        .scaledFont(11).padding(.leading, 16).padding(.trailing, 10).padding(.bottom, 4)
     }
 }

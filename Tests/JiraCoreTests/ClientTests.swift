@@ -26,9 +26,13 @@ import Testing
         await #expect(throws: JiraError.badResponse) { try await client(transport).markRead(["a"], cloudID: "c") }
     }
 
-    @Test func graphQLProblemsAreErrors() async {
+    @Test func graphQLProblemsAreErrors() async throws {
         transport.on("JiraAppInbox", #"{"errors":[{"message":"nope"}],"data":{"notifications":null}}"#)
         await #expect(throws: JiraError.api("nope")) { try await client(transport).inbox(cloudID: "c") }
+        // Only what it can do without is refused.
+        let good = inbox([("a", "read")])
+        transport.on("JiraAppInbox") { ("\(FakeTransport.body($0)["query"]!)".contains("analyticsAttributes") ? (200, #"{"errors":[{"message":"no such field"}]}"#) : (200, good)) }
+        #expect(try await client(transport).inbox(cloudID: "c").notices.map(\.id) == ["a"])
     }
 
     @Test func readsIssuesAndComments() async throws {

@@ -6,6 +6,7 @@ import WebKit
 struct IssueWebView: NSViewRepresentable {
     let page: IssuePage.Page
     let focus: String?
+    var reactors: [String: [Reactor]] = [:]
     let client: JiraClient
     let zoom: Double
     let openIssue: (IssueLink) -> Void
@@ -25,6 +26,10 @@ struct IssueWebView: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.underPageBackgroundColor = .textBackgroundColor
+        context.coordinator.cover = PageCover(over: view) { [weak view, weak coordinator = context.coordinator] in
+            coordinator?.recovery = PageRecovery()
+            if let view { coordinator?.load(in: view) }
+        }
         finder.view = view
         return view
     }
@@ -33,19 +38,50 @@ struct IssueWebView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         if view.pageZoom != zoom { view.pageZoom = zoom }
-        guard coordinator.shown != page else { return }
+        guard coordinator.shown != page else { return coordinator.showReactors(in: view) }
         coordinator.shown = page
-        coordinator.failed = false
-        view.loadHTMLString(page.html, baseURL: client.site.url)
+        coordinator.recovery = PageRecovery()
+        coordinator.load(in: view)
     }
 
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
         var parent: IssueWebView?
         var shown: IssuePage.Page?
-        /// The page couldn't be filled, and a note stands in for it.
-        var failed = false
+        var recovery = PageRecovery()
+        var cover: PageCover?
+        /// The load that counts. Word of an earlier one is passed over.
+        private var current: WKNavigation?
+        /// Whose names the page has; nil until it is filled.
+        private var shownReactors: [String: [Reactor]]?
         private var images: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+        func load(in webView: WKWebView) {
+            guard let shown, let parent else { return }
+            shownReactors = nil
+            // In place of the note. A page that is there stays until the next one is.
+            if cover?.isHidden == false { cover?.showProgress() }
+            current = webView.loadHTMLString(shown.html, baseURL: parent.client.site.url)
+        }
+
+        /// WebKit leaves the view empty then, also when the system only wanted the memory back.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            if recovery.triesAgain() { cover?.showProgress(); load(in: webView) } else { fail() }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { stopped(navigation, error) }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { stopped(navigation, error) }
+
+        private func stopped(_ navigation: WKNavigation?, _ error: any Error) {
+            // The end of the process is told on its own, before or after this.
+            if navigation === current, (error as? WKError)?.code != .webContentProcessTerminated { fail() }
+        }
+
+        private func fail() {
+            current = nil
+            cover?.showNote()
+            parent?.finder.pageChanged()
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard action.navigationType == .linkActivated else {
@@ -79,15 +115,22 @@ struct IssueWebView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard let shown, !failed, let parent else { return }
+            guard let shown, let parent, navigation === current else { return }
             let arguments: [String: Any] = ["bodies": shown.bodies, "focus": parent.focus ?? NSNull()]
             webView.callAsyncJavaScript(IssuePage.fillScript, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in
-                guard self?.shown == shown else { return }
+                guard let self, navigation === current else { return }
+                if case .failure(let error) = result { return stopped(navigation, error) }
+                cover?.hide()
                 parent.finder.pageChanged()
-                guard case .failure = result else { return }
-                self?.failed = true
-                webView.loadHTMLString(localized("<p>본문을 표시하지 못했습니다. 브라우저에서 열어 보세요.</p>"), baseURL: parent.client.site.url)
+                shownReactors = [:]
+                showReactors(in: webView)
             }
+        }
+
+        func showReactors(in webView: WKWebView) {
+            guard let known = shownReactors, let reactors = parent?.reactors, known != reactors else { return }
+            shownReactors = reactors
+            webView.callAsyncJavaScript(IssuePage.reactorsScript, arguments: ["lines": IssuePage.reactorLines(reactors)], in: nil, in: .defaultClient)
         }
 
         func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {

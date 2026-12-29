@@ -186,6 +186,39 @@ public enum IssuePage {
     if (focus) document.getElementById('comment-' + focus)?.scrollIntoView({ block: 'center' });
     """
 
+    /// What `reactorsScript` takes: a line for each comment someone reacted to.
+    public static func reactorLines(_ reactors: [String: [Reactor]]) -> [[String: Any]] {
+        reactors.sorted { $0.key < $1.key }.filter { !$0.value.isEmpty }.map { id, people in
+            let faces = people.prefix(3).map { ["letter": String($0.name.prefix(1)), "source": $0.avatar.flatMap(AvatarURL.onPage) ?? ""] }
+            let text = switch people.count {
+            case 1: localized("\(people[0].name) 님이 반응했습니다")
+            case 2: localized("\(people[0].name), \(people[1].name) 님이 반응했습니다")
+            default: localized("\(people[0].name), \(people[1].name) 외 \(people.count - 2)명이 반응했습니다")
+            }
+            return ["id": id, "faces": faces, "text": text, "names": people.map(\.name).joined(separator: ", ")]
+        }
+    }
+
+    /// Run by the app with `lines` on a filled page. What is read stays where it is.
+    public static let reactorsScript = """
+    const seen = [...document.querySelectorAll('.comment')].find((comment) => comment.getBoundingClientRect().bottom > 0), top = seen?.getBoundingClientRect().top;
+    document.querySelectorAll('.reactors').forEach((line) => line.remove());
+    for (const { id, faces, text, names } of lines) {
+      const main = document.getElementById('comment-' + id)?.querySelector('.main');
+      if (!main) continue;
+      const line = document.createElement('p');
+      line.className = 'reactors'; line.title = names;
+      for (const { letter, source } of faces) {
+        const face = document.createElement(source ? 'img' : 'span');
+        face.className = 'avatar';
+        if (source) { face.alt = ''; face.src = source; } else { face.textContent = letter; face.setAttribute('aria-hidden', 'true'); }
+        line.append(face);
+      }
+      line.append(text); main.append(line);
+    }
+    if (seen) scrollBy(0, seen.getBoundingClientRect().top - top);
+    """
+
     /// Points the site's own images at the app's loader. Other hosts stay blocked by the page's policy.
     static func prepare(_ html: String, site: Site) -> String {
         html.replacing(/(<img\b[^>]*?\ssrc=")([^"]*)"/.ignoresCase()) { match in
@@ -318,6 +351,7 @@ public enum IssuePage {
     .part { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 20px; }
     .part h2 { font-size: 15px; line-height: 20px; margin: 0; flex: none; } .part span { font-weight: 400; color: var(--subtlest); } .part a { font-size: 12px; }
     h3.day { margin: 20px 0 0; font-size: 12px; line-height: 16px; font-weight: 400; text-align: center; color: var(--subtlest); }
+    .reactors { display: flex; align-items: center; margin: 6px 0 0; font-size: 12px; line-height: 16px; color: var(--subtle); } .reactors .avatar.avatar { width: 18px; height: 18px; line-height: 18px; font-size: 9px; margin-right: -2px; box-shadow: 0 0 0 1.5px var(--surface); } .reactors .avatar.avatar:not(:has(+ .avatar)) { margin-right: 6px; }
     .thread { margin-top: 16px; } .thread > .empty { margin: 0; } .replies { margin: 12px 0 0 38px; } .comment + .comment { margin-top: 12px; }
     .comment { display: flex; gap: 10px; } .main { min-width: 0; max-width: 88%; }
     .avatar { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--neutral); color: var(--subtle); font-size: 12px; line-height: 28px; text-align: center; } .replies .avatar { width: 24px; height: 24px; line-height: 24px; }

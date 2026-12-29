@@ -28,6 +28,23 @@ import Testing
         #expect(try await notice("something new").kind == .other)
     }
 
+    /// Its link names the issue only.
+    @Test(arguments: [("reacted", "ari:cloud:jira:c:comment/77", "77"), ("reacted", "ari:cloud:jira:c:issue-comment/12/77", "77"),
+                      ("reacted", "ari:cloud:jira:c:issue/12", nil), ("updated", "ari:cloud:jira:c:comment/77", nil)] as [(String, String, String?)])
+    func aReactionLeadsToItsComment(type: String, object: String, comment: String?) async throws {
+        let transport = FakeTransport()
+        transport.on("JiraAppInbox", """
+        {"data":{"notifications":{"recent":{"nodes":[{"headNotification":{"notificationId":"a","readState":"unread","analyticsAttributes":[null,{"key":"n","value":3},"x",{"key":"cloudId","value":"c"},{"key":"objectResourceId","value":"\(object)"}],
+         "content":{"type":"\(type)","message":"님이 귀하의 댓글에 반응했습니다","url":"https://example.atlassian.net/browse/AB-1"}}}]},"unread":{"nodes":[]}}}}
+        """)
+        let notice = try #require(try await client(transport).inbox(cloudID: "c").notices.first)
+        #expect(notice.issue == IssueLink(key: "AB-1", commentID: comment))
+        // A banner keeps only the address.
+        #expect(notice.url?.absoluteString == "https://example.atlassian.net/browse/AB-1" + (comment.map { "?focusedCommentId=\($0)" } ?? ""))
+        // Nobody answers their own comment because of it.
+        #expect(BannerActions(for: notice, style: .full, isOn: true) == .read)
+    }
+
     @Test func aNewCommentThatMentionsMeIsAMention() async throws {
         let new = try await notice("created", "watching", comment: true, mentions: "me")
         #expect(new.kind(for: "me") == .mention && new.kind(for: "you") == .comment)

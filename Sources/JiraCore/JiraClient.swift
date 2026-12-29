@@ -48,6 +48,11 @@ public struct JiraClient: Sendable {
 
     /// The latest notifications and every unread one, up to `feedSize` each, newest first.
     public func inbox(cloudID: String) async throws -> Inbox {
+        // What tells the comment of a reaction may go away, and the inbox does without it.
+        do { return try await inbox(cloudID, more: "analyticsAttributes { key value }") } catch JiraError.api { return try await inbox(cloudID, more: "") }
+    }
+
+    private func inbox(_ cloudID: String, more: String) async throws -> Inbox {
         let query = """
         query JiraAppInbox($first: Int, $site: String) {
           notifications {
@@ -59,7 +64,7 @@ public struct JiraClient: Sendable {
         }
         fragment Item on InfluentsNotificationHeadItem {
           headNotification {
-            notificationId timestamp readState category
+            notificationId timestamp readState category \(more)
             content { type message url bodyItems { document { format data } } entity { title } actor { displayName avatarURL } }
           }
         }
@@ -102,8 +107,10 @@ public struct JiraClient: Sendable {
 
     private static func ari(_ cloudID: String) -> String { "ari:cloud:platform::site/\(cloudID)" }
 
-    private func graphQL<T: Decodable>(_ name: String, _ query: String, _ variables: [String: Any]) async throws -> T {
+    private func graphQL<T: Decodable>(_ name: String, _ query: String, _ variables: [String: Any], site: String? = nil) async throws -> T {
         var request = URLRequest(url: Self.graphQL)
+        // Some queries want to be told the site this way too.
+        if let site { request.setValue(site, forHTTPHeaderField: "X-Query-Context") }
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(
             withJSONObject: ["operationName": name, "query": query, "variables": variables])
@@ -116,7 +123,8 @@ public struct JiraClient: Sendable {
     }
 
     private func notice(_ item: InboxItem) -> Notice {
-        let url = item.content.url.flatMap { URL(string: $0) }
+        var url = item.content.url.flatMap { URL(string: $0) }
+        if let comment = item.reactedComment, let issue = url, let link = site.issueLink(issue), link.commentID == nil { url = issue.appending(queryItems: [URLQueryItem(name: "focusedCommentId", value: comment)]) }
         let documents = (item.content.bodyItems ?? []).compactMap(\.document).filter { $0.format == "ADF" }.compactMap(\.data)
         let excerpt = documents.lazy.compactMap(ADF.plainText(json:)).first
         let link = url.flatMap(site.issueLink), message = Self.message(item.content.message ?? "", without: item.content.actor?.displayName)
@@ -216,10 +224,11 @@ public struct JiraClient: Sendable {
     private func hits(_ jql: String?, limit: Int = searchLimit) async throws -> [Hit] {
         guard let jql else { return [] }
         let data = try await send(request("rest/api/3/search/jql", query: [
-            "jql": jql, "maxResults": "\(limit)", "fields": "summary,status,issuetype,updated,duedate"]))
+            "jql": jql, "maxResults": "\(limit)", "fields": "summary,status,issuetype,updated,duedate,parent"]))
         return try decode(SearchReply.self, data).issues.map {
             Hit(key: $0.key, summary: $0.fields.summary ?? "", type: $0.fields.issuetype?.name, status: $0.fields.status?.name ?? "",
-                statusCategory: $0.fields.status?.statusCategory?.key, updated: JiraDate.parse($0.fields.updated), due: $0.fields.duedate)
+                statusCategory: $0.fields.status?.statusCategory?.key, updated: JiraDate.parse($0.fields.updated), due: $0.fields.duedate,
+                parent: $0.fields.parent.map { Hit.Parent(key: $0.key, summary: $0.fields?.summary ?? "", status: $0.fields?.status?.name ?? "", statusCategory: $0.fields?.status?.statusCategory?.key) })
         }
     }
 
@@ -234,8 +243,37 @@ public struct JiraClient: Sendable {
                      reporter: reply.fields.reporter?.displayName, updated: JiraDate.parse(reply.fields.updated),
                      description: .make(document: (object["fields"] as? [String: Any])?["description"],
                                         rendered: reply.renderedFields?.description, site: site, inSections: true),
-                     details: Details(issue: object))
+                     details: Details(issue: object), id: object["id"] as? String)
     }
+
+    /// Who reacted to which of these comments of one issue. Atlassian is still trying this query out, so it may go away.
+    func reactors(issueID: String, comments: [String], cloudID: String) async throws -> [String: [Reactor]] {
+        struct Reply: Decodable {
+            struct Edge: Decodable { let node: User? }
+            struct User: Decodable { let accountId: String?, name: String?, picture: String? }
+            let edges: [Edge?]?
+        }
+        let ids = ([issueID] + comments).allSatisfy(Self.isNumber) ? comments : []
+        guard !ids.isEmpty else { return [:] }
+        let names = ids.indices.map { "$c\($0): ID!" }.joined(separator: ", ")
+        let fields = ids.indices.map { """
+        c\($0): graphStore_userReactedToIssueCommentInverse(id: $c\($0), first: \(Self.reactorLimit)) @optIn(to: "GraphStoreUserReactedToIssueComment") {
+          edges { node { ... on User { accountId name picture } } }
+        }
+        """ }.joined(separator: "\n")
+        let variables = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ("c\($0.offset)", "ari:cloud:jira:\(cloudID):issue-comment/\(issueID)/\($0.element)") })
+        let reply: [String: Reply?] = try await graphQL("JiraAppReactors", "query JiraAppReactors(\(names)) {\n\(fields)\n}", variables, site: Self.ari(cloudID))
+        return Dictionary(uniqueKeysWithValues: ids.enumerated().compactMap { place, id in
+            // One person can react with several emojis.
+            var seen: Set<String> = []
+            let people = (reply["c\(place)"]??.edges ?? []).compactMap { $0?.node }.filter { seen.insert($0.accountId ?? "").inserted }
+            let reactors = people.compactMap { user in user.name.flatMap { $0.isEmpty ? nil : Reactor(name: $0, avatar: AvatarURL.make(user.picture)) } }
+            return reactors.isEmpty ? nil : (id, reactors)
+        })
+    }
+
+    private static let reactorLimit = 50
+    private static func isNumber(_ id: String) -> Bool { !id.isEmpty && id.allSatisfy { $0.isASCII && $0.isNumber } }
 
     /// The newest comments, in reading order.
     public func comments(_ key: String) async throws -> CommentPage {
@@ -467,7 +505,24 @@ private struct InboxItem: Decodable {
     struct Body: Decodable { let document: Document? }
     struct Document: Decodable { let format: String?; let data: String? }
     struct Entity: Decodable { let title: String? }
+    /// Nobody promises what these are, and one odd one mustn't cost the whole inbox.
+    struct Attribute: Decodable {
+        let key: String?, value: String?
+        private enum Name: String, CodingKey { case key, value }
+
+        init(from decoder: any Decoder) {
+            let fields = try? decoder.container(keyedBy: Name.self)
+            key = try? fields?.decode(String.self, forKey: .key); value = try? fields?.decode(String.self, forKey: .value)
+        }
+    }
     let notificationId: String; let timestamp: String?; let readState: String?; let category: String?; let content: Content
+    let analyticsAttributes: [Attribute?]?
+
+    /// The link of a reaction names the issue only. Which comment it was for stands here: ari:cloud:jira:SITE:comment/ID.
+    var reactedComment: String? {
+        guard content.type == "reacted", let object = analyticsAttributes?.compactMap(\.self).first(where: { $0.key == "objectResourceId" })?.value else { return nil }
+        return object.wholeMatch(of: /ari:cloud:jira:.*comment\/(?:[0-9]+\/)?([0-9]+)/).map { String($0.output.1) }
+    }
 }
 private struct Person: Decodable { let displayName: String?; let avatarURL: String?; let avatarUrls: [String: String]? }
 private struct Named: Decodable { let name: String? }
@@ -478,7 +533,11 @@ private struct Status: Decodable {
 private struct IssueReply: Decodable {
     struct Fields: Decodable {
         let summary: String?; let status: Status?; let assignee: Person?; let reporter: Person?
-        let priority: Named?; let issuetype: Named?; let updated: String?; let duedate: String?
+        let priority: Named?; let issuetype: Named?; let updated: String?; let duedate: String?; let parent: Parent?
+    }
+    struct Parent: Decodable {
+        struct Fields: Decodable { let summary: String?; let status: Status? }
+        let key: String; let fields: Fields?
     }
     struct Rendered: Decodable { let description: String? }
     let key: String; let fields: Fields; let renderedFields: Rendered?

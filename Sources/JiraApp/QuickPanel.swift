@@ -82,7 +82,7 @@ private struct QuickField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field = Field()
         field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
-        field.font = .systemFont(ofSize: 24); field.placeholderString = localized("티켓 번호나 제목")
+        field.font = .systemFont(ofSize: 24); field.placeholderString = localized("티켓 검색")
         field.usesSingleLineMode = true; field.cell?.isScrollable = true; field.cell?.wraps = false
         field.setAccessibilityLabel(localized("이슈 찾기"))
         field.delegate = context.coordinator

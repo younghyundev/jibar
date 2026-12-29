@@ -29,7 +29,8 @@ public enum BannerActions: String, CaseIterable, Sendable {
     /// Nil where they are turned off, the inbox doesn't know the notice, or the banner doesn't say what it is about.
     public init?(for notice: Notice, style: BannerStyle, isOn: Bool) {
         guard isOn, notice.source == .inbox, notice.url != nil, style != .hidden else { return nil }
-        self = notice.issue?.commentID == nil ? .read : .replyAndRead
+        // A reaction is to a comment of one's own.
+        self = notice.issue?.commentID == nil || notice.kind == .reaction ? .read : .replyAndRead
     }
 }
 

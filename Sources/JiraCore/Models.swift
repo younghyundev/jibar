@@ -19,7 +19,7 @@ public struct Notice: Identifiable, Equatable, Sendable {
     public let url: URL?
     public let issue: IssueLink?
     /// Nil for a search result.
-    var kind: NoticeKind?
+    public internal(set) var kind: NoticeKind?
     /// About something new, not a change to it.
     var isNew = false
     /// About an issue that is only watched.
@@ -57,6 +57,14 @@ public struct Issue: Equatable, Sendable {
     public let updated: Date?
     public let description: RichText
     public var details = Details()
+    /// The number behind the key.
+    var id: String?
+}
+
+/// Someone who reacted to a comment. With which emoji, Jira doesn't tell an API token.
+public struct Reactor: Equatable, Sendable {
+    public let name: String
+    public var avatar: URL?
 }
 
 public struct Comment: Equatable, Sendable, Identifiable {
@@ -86,6 +94,15 @@ public struct Hit: Equatable, Sendable, Identifiable {
     public let updated: Date?
     /// The day it is due, as Jira writes it.
     public var due: String?
+    public var parent: Parent?
+
+    /// What an issue knows of the one above it.
+    public struct Parent: Equatable, Sendable {
+        public let key: String
+        public let summary: String
+        public let status: String
+        public let statusCategory: String?
+    }
 }
 
 public struct CommentPage: Equatable, Sendable {

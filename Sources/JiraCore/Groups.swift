@@ -20,6 +20,55 @@ public struct StatusGroup: Equatable, Sendable, Identifiable {
     }
 }
 
+/// My issues that have one parent.
+public struct WorkFamily: Equatable, Sendable, Identifiable {
+    /// Not the parent's key alone: that is the ID of its line in the list, which scrolls to it.
+    public var id: String { "under \(parent?.key ?? "")" }
+    /// Nil for the issues that have none.
+    public let parent: Hit.Parent?
+    public let issues: [Hit]
+
+    /// The families with something under way first, those without a parent last. Within one, what is under way comes first.
+    /// A parent that is mine too is the head of its family instead of one more line.
+    public static func families(_ hits: [Hit]) -> [WorkFamily] {
+        let mine = Dictionary(hits.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        let heads = heads(hits), lines = hits.filter { !heads.contains($0.key) }.inOrderOfStatus
+        var order: [String] = [], members: [String: [Hit]] = [:]
+        for hit in lines {
+            let id = hit.parent?.key ?? ""
+            if members[id] == nil { order.append(id) }
+            members[id, default: []].append(hit)
+        }
+        return (order.filter { !$0.isEmpty } + order.filter(\.isEmpty)).map { id in
+            // What is known of the issue itself is newer than what its children say about it.
+            let own = mine[id].map { Hit.Parent(key: $0.key, summary: $0.summary, status: $0.status, statusCategory: $0.statusCategory) }
+            return WorkFamily(parent: own ?? members[id]?[0].parent, issues: members[id] ?? [])
+        }
+    }
+
+    /// Those with a line below them. Every other one is a line itself, also a parent whose children are all heads,
+    /// so that each issue is there once.
+    private static func heads(_ hits: [Hit]) -> Set<String> {
+        let children = Dictionary(grouping: hits.filter { $0.parent != nil }) { $0.parent?.key ?? "" }
+        var isHead: [String: Bool] = [:]
+        func look(_ key: String) -> Bool {
+            if let known = isHead[key] { return known }
+            isHead[key] = true // Until it is known. Ends a circle, which Jira doesn't allow.
+            let answer = children[key]?.contains { !look($0.key) } ?? false
+            isHead[key] = answer
+            return answer
+        }
+        return Set(hits.map(\.key).filter(look))
+    }
+}
+
+private extension [Hit] {
+    var inOrderOfStatus: [Hit] {
+        let rank = ["indeterminate": 0, "new": 1, "done": 2]
+        return (0...3).flatMap { place in filter { rank[$0.statusCategory ?? "", default: 3] == place } }
+    }
+}
+
 /// What the inbox has about one issue, in its order.
 public struct NoticeGroup: Equatable, Sendable, Identifiable {
     /// The issue's key, or for a notice about none its own ID.

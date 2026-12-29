@@ -34,7 +34,7 @@
         <div class="win" id="win">
           <aside class="side">
             <div class="lights"><i></i><i></i><i></i></div>
-            <div class="find"><i data-icon="magnifying-glass"></i><bdi data-t="placeholder">티켓 번호나 제목</bdi></div>
+            <div class="find"><i data-icon="magnifying-glass"></i><bdi data-t="find">검색</bdi><small>⇧⌘F</small></div>
             <div class="tabs"><b><bdi data-t="appNotices">알림</bdi> <u data-count>3</u></b><span><bdi data-t="appWork">내 작업</bdi></span></div>
             <div class="card on-0"><b data-t="login">로그인 화면 문구 수정</b><small class="s-todo">DEMO-3 · <span data-t="todo">대기 중</span></small><p><i class="face f3" data-initial="choi">최</i><b data-t="choi">최바다</b></p><p class="change"><bdi data-t="appDue">기한</bdi> <span><bdi data-t="appDay24">12월 24일</bdi> → <b data-t="appDay31">12월 31일</b></span></p></div>
             <div class="card on-1"><b data-t="settings">알림 설정 화면</b><small class="s-doing" id="card-status">DEMO-4 · <span data-t="doing">작업 중</span></small><p><i class="face f1" data-initial="park">박</i><b data-t="park">박가람</b> <span data-t="comment">문구를 확인해 주세요.</span></p></div>
@@ -68,7 +68,7 @@
           <div class="foot"><i data-icon="app-window"></i><bdi data-t="appOpen">Jibar 열기</bdi><em></em><i data-icon="gear-six"></i><i data-icon="dots-three"></i></div>
         </div>
 
-        <div class="panel" id="panel"><div class="field"><i data-icon="magnifying-glass"></i><span id="typed"></span><u class="caret"></u><span class="hint"><bdi data-t="placeholder">티켓 번호나 제목</bdi></span></div><div class="rows" id="rows"></div></div>
+        <div class="panel" id="panel"><div class="field"><i data-icon="magnifying-glass"></i><span id="typed"></span><u class="caret"></u><span class="hint"><bdi data-t="placeholder">티켓 검색</bdi></span></div><div class="rows" id="rows"></div></div>
         <div class="keys" id="keys"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>J</kbd></div>
         <div class="keys" id="enter"><kbd class="wide">return</kbd></div>
         <div class="pointer" id="pointer"><i data-icon="cursor" data-weight="fill"></i></div>
@@ -87,7 +87,7 @@
   <h2 data-t="play">서치바 써 보기</h2>
   <p class="lead" data-t="playText">티켓 번호나 제목을 입력해 보세요.</p>
   <div class="panel live" id="live">
-    <div class="field"><i data-icon="magnifying-glass"></i><input id="query" type="text" placeholder="티켓 번호나 제목" aria-label="티켓 번호나 제목" data-t-placeholder="placeholder" data-t-label="placeholder" role="combobox" aria-expanded="true" aria-controls="live-rows" aria-autocomplete="list" autocomplete="off" spellcheck="false"></div>
+    <div class="field"><i data-icon="magnifying-glass"></i><input id="query" type="text" placeholder="티켓 검색" aria-label="티켓 검색" data-t-placeholder="placeholder" data-t-label="placeholder" role="combobox" aria-expanded="true" aria-controls="live-rows" aria-autocomplete="list" autocomplete="off" spellcheck="false"></div>
     <div class="rows"><p class="label" id="live-heading"></p><div id="live-rows" role="listbox" aria-label="검색 결과" data-t-label="results"></div></div>
   </div>
   <p class="unseen" id="found" role="status"></p>

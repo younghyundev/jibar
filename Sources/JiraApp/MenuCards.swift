@@ -90,12 +90,17 @@ private extension NoticeCard {
 /// An issue's key with its status, as far as that is known.
 struct KeyLine: View {
     let key: String
-    let issue: Hit?
+    /// Nil when it isn't known.
+    let status: String?
+    let category: String?
+
+    init(key: String, issue: Hit?) { self.init(key: key, status: issue?.status, category: issue?.statusCategory) }
+    init(key: String, status: String?, category: String?) { self.key = key; self.status = status; self.category = category }
 
     var body: some View {
         HStack(spacing: 5) {
-            if let issue { Circle().fill(StatusLabel.color(issue.statusCategory)).frame(width: 7, height: 7) }
-            Text([key, issue?.status].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
+            if status?.isEmpty == false { Circle().fill(StatusLabel.color(category)).frame(width: 7, height: 7) }
+            Text([key, status].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
         }
         .scaledFont(11).foregroundStyle(.secondary)
     }
@@ -118,6 +123,11 @@ private struct NoticeLine: View {
                     if isMarked { Circle().fill(.tint).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
                 }
                 if showsValues { ChangeList(changes: notice.changes) }
+                // Not what the one who reacted wrote.
+                if notice.kind == .reaction, let comment = notice.excerpt {
+                    Text(comment).scaledFont(11).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 8)
+                        .overlay(alignment: .leading) { Capsule().fill(.quaternary).frame(width: 2) }
+                }
             }
         }
     }
@@ -125,13 +135,14 @@ private struct NoticeLine: View {
     private var showsValues: Bool { notice.changes.count > 1 || notice.changes.first?.value != nil }
 
     private var text: Text {
-        guard let actor = notice.actor else { return Text(notice.excerpt ?? notice.message) }
+        let said = notice.kind == .reaction ? nil : notice.excerpt
+        guard let actor = notice.actor else { return Text(said ?? notice.message) }
         // A long name would leave no room for what was said.
         let name = Text(actor.count > 12 ? actor.prefix(12) + "…" : actor[...]).fontWeight(.semibold)
         if showsValues { return name }
         if let change = notice.changes.first { return name + Text(verbatim: "  ") + Text(change.line).foregroundStyle(.secondary) }
         // Jira's sentence goes on after the name.
-        return name + Text(verbatim: notice.excerpt == nil ? " " : "  ") + Text(notice.excerpt ?? notice.message)
+        return name + Text(verbatim: said == nil ? " " : "  ") + Text(said ?? notice.message)
     }
 }
 
@@ -189,28 +200,80 @@ struct WorkCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 WorkHeader(group: group).padding(.horizontal, 6).padding(.top, 2)
                 ForEach(group.issues) { hit in
-                    // One view for each issue: the list scrolls to the first, which would be the line above it.
-                    VStack(alignment: .leading, spacing: 0) {
-                        if hit.id != group.issues.first?.id { Divider().padding(.horizontal, 6) }
-                        CardButton { open(hit) } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(hit.summary).scaledFont(12).lineLimit(1)
-                                Spacer(minLength: 0)
-                                if hit.statusCategory != "done", let deadline = Deadline(start: nil, due: hit.due) {
-                                    Text(deadline.text).scaledFont(11, deadline.daysLeft < 0 ? .semibold : .regular)
-                                        .foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).fixedSize()
-                                }
-                            }
-                        }
-                        .background(.tint.opacity(hit.key == openKey ? 0.14 : 0), in: .rect(cornerRadius: 6))
-                        .help("\(hit.key) \(hit.summary)").accessibilityAddTraits(hit.key == openKey ? .isSelected : [])
-                        .contextMenu { if let url = model.client?.site.issueURL(hit.key) { LinkButtons(url: url) } }
-                    }
-                    .id(hit.key)
+                    WorkLine(model: model, hit: hit, isOpen: hit.key == openKey, hasDivider: hit.id != group.issues.first?.id, showsStatus: false) { open(hit) }
                 }
             }
             .padding(4)
         }
+    }
+}
+
+/// My issues of one parent, under it.
+struct FamilyCard: View {
+    let model: AppModel
+    let family: WorkFamily
+    var openKey: String?
+    let open: (String) -> Void
+
+    var body: some View {
+        DetailCard {
+            VStack(alignment: .leading, spacing: 0) {
+                if let parent = family.parent {
+                    CardButton { open(parent.key) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) { Text(parent.summary.isEmpty ? parent.key : parent.summary).scaledFont(13, .semibold).lineLimit(1); Spacer(minLength: 0); count }
+                            KeyLine(key: parent.key, status: parent.status, category: parent.statusCategory)
+                        }
+                    }
+                    .background(.tint.opacity(parent.key == openKey ? 0.14 : 0), in: .rect(cornerRadius: 6))
+                    .help("\(parent.key) \(parent.summary)").accessibilityAddTraits(parent.key == openKey ? [.isHeader, .isSelected] : .isHeader)
+                    .contextMenu { if let url = model.client?.site.issueURL(parent.key) { LinkButtons(url: url) } }.id(parent.key)
+                } else {
+                    HStack(spacing: 6) { Text("상위 항목 없음").scaledFont(12).foregroundStyle(.secondary); Spacer(minLength: 0); count }
+                        .padding(.horizontal, 6).padding(.vertical, 5).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                }
+                ForEach(family.issues) { hit in
+                    WorkLine(model: model, hit: hit, isOpen: hit.key == openKey, hasDivider: true, showsStatus: true) { open(hit.key) }
+                }
+            }
+            .padding(4)
+        }
+    }
+
+    @ViewBuilder private var count: some View {
+        if family.issues.count > 1 { Text("\(family.issues.count)").scaledFont(11).monospacedDigit().foregroundStyle(.secondary) }
+    }
+}
+
+private struct WorkLine: View {
+    let model: AppModel
+    let hit: Hit
+    let isOpen: Bool
+    let hasDivider: Bool
+    let showsStatus: Bool
+    let open: () -> Void
+
+    var body: some View {
+        // One view for each issue: the list scrolls to the first, which would be the line above it.
+        VStack(alignment: .leading, spacing: 0) {
+            if hasDivider { Divider().padding(.horizontal, 6) }
+            CardButton(action: open) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if showsStatus { Circle().fill(StatusLabel.color(hit.statusCategory)).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }.accessibilityHidden(true) }
+                    Text(hit.summary).scaledFont(12).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if hit.statusCategory != "done", let deadline = Deadline(start: nil, due: hit.due) {
+                        Text(deadline.text).scaledFont(11, deadline.daysLeft < 0 ? .semibold : .regular)
+                            .foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).fixedSize()
+                    }
+                    if showsStatus { Text(hit.status).scaledFont(11).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 90, alignment: .trailing).fixedSize() }
+                }
+            }
+            .background(.tint.opacity(isOpen ? 0.14 : 0), in: .rect(cornerRadius: 6))
+            .help("\(hit.key) \(hit.summary)").accessibilityAddTraits(isOpen ? .isSelected : [])
+            .contextMenu { if let url = model.client?.site.issueURL(hit.key) { LinkButtons(url: url) } }
+        }
+        .id(hit.key)
     }
 }
 

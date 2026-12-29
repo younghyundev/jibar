@@ -76,10 +76,10 @@ struct DetailsPanel: View {
     }
 
     private func day(_ name: String, _ day: String?, canEdit: Bool, save: @escaping (String?) -> Void) -> some View {
-        let date = day.flatMap(JiraDay.date), text = date.map(shortDay) ?? day
+        let date = day.flatMap(JiraDay.date), text = date.map(JiraDay.short) ?? day
         return VStack(alignment: .leading, spacing: 4) {
             DetailName(name)
-            PickerButton(name: name, value: date.map(longDay) ?? day, canEdit: canEdit) {
+            PickerButton(name: name, value: date.map(JiraDay.long) ?? day, canEdit: canEdit) {
                 DetailValue(text: text, missing: canEdit ? localized("날짜 추가") : localized("없음"), canEdit: canEdit)
             } content: { close in
                 DayPicker(day: date ?? .now, canClear: day != nil) { close(); save($0) }
@@ -376,10 +376,5 @@ private struct PickerRow: View {
     }
 }
 
-func longDay(_ date: Date) -> String { date.formatted(Date.FormatStyle(locale: AppLanguage.locale).year().month().day()) }
-/// Without the year in this year.
-func shortDay(_ date: Date) -> String {
-    Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? date.formatted(Date.FormatStyle(locale: AppLanguage.locale).month().day()) : longDay(date)
-}
-func nearDay(_ date: Date) -> String { Calendar.current.isDateInToday(date) ? localized("오늘") : Calendar.current.isDateInYesterday(date) ? localized("어제") : shortDay(date) }
+func nearDay(_ date: Date) -> String { Calendar.current.isDateInToday(date) ? localized("오늘") : Calendar.current.isDateInYesterday(date) ? localized("어제") : JiraDay.short(date) }
 func longTime(_ date: Date) -> String { date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: AppLanguage.locale)) }

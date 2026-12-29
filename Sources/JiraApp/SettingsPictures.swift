@@ -177,8 +177,8 @@ extension BannerStyle {
 
     var note: String {
         switch self {
-        case .full: localized("댓글 내용까지")
-        case .short: localized("댓글 내용은 빼고")
+        case .full: localized("댓글과 바뀐 내용까지")
+        case .short: localized("내용은 빼고")
         case .hidden: localized("화면을 공유할 때")
         }
     }

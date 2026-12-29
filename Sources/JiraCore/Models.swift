@@ -10,6 +10,7 @@ public struct Notice: Identifiable, Equatable, Sendable {
     public let source: Source
     public let date: Date?
     public var isRead: Bool
+    /// What happened, without who did it.
     public let message: String
     public let actor: String?
     public var avatar: URL?
@@ -25,6 +26,11 @@ public struct Notice: Identifiable, Equatable, Sendable {
     var isWatching = false
     /// The accounts its text mentions.
     var mentioned: Set<String> = []
+    /// What an update changed, as far as it was looked up.
+    public internal(set) var changes: [Change] = []
+
+    /// Who did what.
+    public var sentence: String { [actor, message].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ") }
 
     public init(id: String, source: Source, date: Date?, isRead: Bool, message: String, actor: String?, avatar: URL? = nil,
                 title: String, excerpt: String?, url: URL?, issue: IssueLink?) {

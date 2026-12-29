@@ -2,7 +2,7 @@ import Foundation
 
 /// How much a banner tells.
 public enum BannerStyle: String, CaseIterable, Sendable {
-    /// `short` leaves out what was written, `hidden` everything but that there is something.
+    /// `short` leaves out what was written or changed, `hidden` everything but that there is something.
     case full, short, hidden
 
     public struct Text: Equatable, Sendable {
@@ -13,8 +13,8 @@ public enum BannerStyle: String, CaseIterable, Sendable {
 
     public func text(for notice: Notice) -> Text {
         guard self != .hidden else { return Text(title: "Jibar", subtitle: "", body: localized("새 알림이 있습니다")) }
-        return Text(title: [notice.actor, notice.message].compactMap { $0 }.joined(separator: " "), subtitle: notice.title,
-                    body: self == .full ? notice.excerpt ?? "" : "")
+        return Text(title: notice.sentence, subtitle: notice.title,
+                    body: self == .full ? notice.excerpt ?? Change.text(notice.changes) : "")
     }
 
     /// Stands in for a notification where there is none yet.

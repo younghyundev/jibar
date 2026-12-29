@@ -37,6 +37,9 @@ public struct BannerFilter: Equatable, Sendable {
 }
 
 extension Notice {
+    /// An update of which Jira's notification says no more than that.
+    var tellsNoChange: Bool { source == .inbox && excerpt == nil && (kind == .change || kind == .assignment) }
+
     /// A new comment that mentions me may arrive as a plain comment.
     func kind(for me: String?) -> NoticeKind? {
         kind == .comment && isNew && me.map(mentioned.contains) == true ? .mention : kind

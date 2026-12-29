@@ -100,6 +100,9 @@ public final class AppModel {
     @ObservationIgnored private var seen: [Notice.Source: Look] = [:]
     /// When each was marked read here; the server's list may lag behind for a while.
     @ObservationIgnored private var readHere: [Notice.ID: Date] = [:]
+    /// What updates changed, as far as it was looked up; empty when the history doesn't tell.
+    @ObservationIgnored private var changes: [Notice.ID: (history: String?, changes: [Change])] = [:]
+    @ObservationIgnored private var noHistoryUntil = Date.distantPast
     /// Jira asked for silence until then.
     @ObservationIgnored private var quietUntil = Date.distantPast
     /// A banner clicked before the login was read from the Keychain.
@@ -109,6 +112,8 @@ public final class AppModel {
     @ObservationIgnored private var projects: [String]?
     @ObservationIgnored private var running: (text: String, session: Int, task: Task<Void, Never>)?
     public private(set) var isRefreshing = false
+    /// Look once more after the look that is under way.
+    @ObservationIgnored private var isBehind = false
     public private(set) var isLoadingWork = false
     public private(set) var isMarkingAll = false
     @ObservationIgnored private var looksAgain = false
@@ -130,6 +135,8 @@ public final class AppModel {
     @ObservationIgnored private var asked: (look: Date, keys: Set<String>) = (.distantPast, [])
     @ObservationIgnored private var fresh: Task<Void, Never>?
     static let readLag: TimeInterval = 180
+    static let historyLag: TimeInterval = 120
+    static let historyPause: TimeInterval = 300
     static let seenLimit = 2000
     static let pastLimit = 50
 
@@ -173,7 +180,7 @@ public final class AppModel {
         stop()
         self.client = client
         session += 1; inboxFailures = 0; isRefreshing = false; isLoadingWork = false; isMarkingAll = false
-        cloudID = nil; seen = [:]; readHere = [:]; quietUntil = .distantPast; pendingRead = []
+        cloudID = nil; seen = [:]; readHere = [:]; changes = [:]; noHistoryUntil = .distantPast; quietUntil = .distantPast; pendingRead = []
         notices = []; selectedID = nil; open = nil; past = []; future = []
         recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
@@ -213,14 +220,19 @@ public final class AppModel {
         guard !isRefreshing else { return interval }
         let quiet = quietUntil.timeIntervalSinceNow
         guard quiet <= 0 else { return quiet }
-        isRefreshing = true
+        isRefreshing = true; isBehind = false
         let session = session
         defer { if session == self.session { isRefreshing = false } }
         do {
             guard let inbox = try await load(client, session: session), session == self.session else { return nil }
-            show(inbox.0, fallback: inbox.fallback)
+            let fresh = show(inbox.0, fallback: inbox.fallback)
             lastLook = .now
             listError = nil
+            await lookUpChanges(client)
+            guard session == self.session else { return nil }
+            announce(fresh, fallback: inbox.fallback)
+            // The last unread ones were read while their changes were looked up.
+            if isBehind { isRefreshing = false; return await refresh() }
         } catch JiraError.unauthorized {
             guard session == self.session else { return nil }
             phase = .needsLogin
@@ -300,7 +312,52 @@ public final class AppModel {
         }
     }
 
-    private func show(_ inbox: Inbox, fallback: Bool) {
+    /// Asks what the updates in the list changed, once for each. Without an answer they stay as Jira worded them.
+    private func lookUpChanges(_ client: JiraClient) async {
+        let unknown = notices.filter { $0.tellsNoChange && changes[$0.id] == nil }
+        let keys = Set(unknown.compactMap(\.issue?.key))
+        guard !keys.isEmpty, quietUntil <= .now, noHistoryUntil <= .now else { return }
+        let session = session
+        do {
+            let histories = try await client.histories(keys.sorted())
+            guard session == self.session else { return }
+            // What one of them was told to be about is not what another is about.
+            let taken = Set(changes.values.compactMap(\.history))
+            var found: [Notice.ID: IssueHistory] = [:]
+            for key in keys {
+                let free = (histories[key] ?? []).filter { !taken.contains($0.id) }
+                found.merge(IssueHistory.matches(for: unknown.filter { $0.issue?.key == key }, in: free)) { first, _ in first }
+            }
+            for notice in unknown {
+                // The history of a change just made may still be on its way.
+                if found[notice.id] == nil, let date = notice.date, Date.now.timeIntervalSince(date) < Self.historyLag { continue }
+                changes[notice.id] = (found[notice.id]?.id, found[notice.id]?.changes ?? [])
+            }
+            notices = notices.map(told)
+        } catch is CancellationError {
+        } catch {
+            guard session == self.session else { return }
+            // Banners wait for the answer, so not at every look when none comes.
+            noHistoryUntil = Date.now.addingTimeInterval(Self.historyPause)
+            if case JiraError.rateLimited(let wait) = error { quietUntil = Date.now.addingTimeInterval(wait) }
+        }
+    }
+
+    private func told(_ notice: Notice) -> Notice {
+        guard let known = changes[notice.id] else { return notice }
+        var notice = notice
+        notice.changes = known.changes
+        return notice
+    }
+
+    /// As they are now: one may have been read while its changes were looked up.
+    private func announce(_ fresh: Set<Notice.ID>, fallback: Bool) {
+        let new = notices.filter { fresh.contains($0.id) && (fallback || !$0.isRead) }
+        if !new.isEmpty { onNew(new) }
+    }
+
+    /// Returns those that arrived since the last look.
+    private func show(_ inbox: Inbox, fallback: Bool) -> Set<Notice.ID> {
         let items = inbox.notices
         let source: Notice.Source = fallback ? .search : .inbox
         let last = seen[source]
@@ -317,13 +374,14 @@ public final class AppModel {
         notices = items.map { item in
             var item = item
             if readHere[item.id] != nil { item.isRead = true }
-            return item
+            return told(item)
         }
+        if !fallback { changes = changes.filter { ids.contains($0.key) } }
         hasMoreUnread = inbox.hasMoreUnread
         usesFallback = fallback
         hasLooked = true
         if !fallback, !pendingRead.isEmpty { let ids = pendingRead; pendingRead = []; Task { await markRead(ids) } }
-        if !fresh.isEmpty { onNew(fresh) }
+        return Set(fresh.map(\.id))
     }
 
     /// Reads my issues. Keeps the old list when that fails. `again`: a look that is under way may have
@@ -487,7 +545,8 @@ public final class AppModel {
                 left.removeFirst(batch.count)
             }
             // The visible ones are done; bring in the rest.
-            if hasMoreUnread, unreadCount == 0 { await refresh() }
+            guard hasMoreUnread, unreadCount == 0 else { return }
+            if isRefreshing { isBehind = true } else { await refresh() }
         } catch {
             guard session == self.session else { return }
             setRead(false, Set(left))

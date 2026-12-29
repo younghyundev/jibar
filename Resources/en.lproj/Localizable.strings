@@ -227,8 +227,8 @@
 "자세히" = "Detailed";
 "간단히" = "Brief";
 "내용 숨김" = "Hide content";
-"댓글 내용까지" = "With the comment";
-"댓글 내용은 빼고" = "Without the comment";
+"댓글과 바뀐 내용까지" = "With comments and changes";
+"내용은 빼고" = "Without the details";
 "화면을 공유할 때" = "For screen sharing";
 "배너 형식" = "Banner style";
 "박가람" = "Garam Park";
@@ -360,3 +360,12 @@
 "올라갔는지 확인하지 못한 답글" = "Couldn’t confirm that this reply was posted";
 "보내지 못한 답글이 %lld개 더 있습니다." = "Unsent replies not shown: %lld";
 "복사" = "Copy";
+"본문" = "Description";
+"제목" = "Summary";
+"유형" = "Type";
+"해결 결과" = "Resolution";
+"스프린트" = "Sprint";
+"%@ 수정" = "%@ edited";
+"외 %lld개" = "and %lld more";
+"%@ 삭제" = "%@ removed";
+"영향받는 버전" = "Affects versions";

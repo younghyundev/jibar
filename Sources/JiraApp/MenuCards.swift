@@ -110,18 +110,70 @@ private struct NoticeLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             if let actor = notice.actor { Avatar(name: actor, url: notice.avatar) }
-            text.scaledFont(12).lineLimit(2)
-            Spacer(minLength: 4)
-            if let date = notice.date { Text(recentTime(date)).scaledFont(10).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
-            if isMarked { Circle().fill(.tint).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    text.scaledFont(12).lineLimit(2)
+                    Spacer(minLength: 4)
+                    if let date = notice.date { Text(recentTime(date)).scaledFont(10).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+                    if isMarked { Circle().fill(.tint).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+                }
+                if showsValues { ChangeList(changes: notice.changes) }
+            }
         }
     }
 
+    private var showsValues: Bool { notice.changes.count > 1 || notice.changes.first?.value != nil }
+
     private var text: Text {
-        let said = Text(notice.excerpt ?? notice.message)
-        guard let actor = notice.actor else { return said }
+        guard let actor = notice.actor else { return Text(notice.excerpt ?? notice.message) }
         // A long name would leave no room for what was said.
-        return Text(actor.count > 12 ? actor.prefix(12) + "…" : actor[...]).fontWeight(.semibold) + Text("  ") + said
+        let name = Text(actor.count > 12 ? actor.prefix(12) + "…" : actor[...]).fontWeight(.semibold)
+        if showsValues { return name }
+        if let change = notice.changes.first { return name + Text(verbatim: "  ") + Text(change.line).foregroundStyle(.secondary) }
+        // Jira's sentence goes on after the name.
+        return name + Text(verbatim: notice.excerpt == nil ? " " : "  ") + Text(notice.excerpt ?? notice.message)
+    }
+}
+
+/// What an update changed, a line for each field. Where that is too narrow, the field stands above its values.
+private struct ChangeList: View {
+    let changes: [Change]
+
+    /// Two fields of a site may have the same name.
+    private var shown: [(offset: Int, element: Change)] { Array(changes.prefix(Change.limit).enumerated()) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ViewThatFits(in: .horizontal) {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 3) {
+                    ForEach(shown, id: \.offset) { _, change in GridRow { name(change); value(change) } }
+                }
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(shown, id: \.offset) { _, change in
+                        VStack(alignment: .leading, spacing: 1) {
+                            name(change)
+                            // Each on its own, so that a long old value doesn't hide the new one.
+                            if let value = change.value, let old = value.old {
+                                Text(old).foregroundStyle(.secondary)
+                                (arrow + new(value.new)).lineLimit(2)
+                            } else { value(change).lineLimit(2) }
+                        }
+                    }
+                }
+            }
+            .scaledFont(12).lineLimit(1)
+            if changes.count > Change.limit { Text("외 \(changes.count - Change.limit)개").scaledFont(11).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func name(_ change: Change) -> some View { Text(change.field).foregroundStyle(.secondary) }
+
+    private var arrow: Text { Text(verbatim: "→ ").foregroundStyle(.secondary) }
+    private func new(_ text: String) -> Text { Text(text).fontWeight(.medium) }
+
+    private func value(_ change: Change) -> Text {
+        guard let value = change.value else { return Text("수정됨").foregroundStyle(.secondary) }
+        return value.old.map { Text(verbatim: "\($0) ").foregroundStyle(.secondary) + arrow + new(value.new) } ?? new(value.new)
     }
 }
 

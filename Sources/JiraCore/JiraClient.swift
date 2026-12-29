@@ -2,6 +2,8 @@ import Foundation
 
 public struct JiraClient: Sendable {
     public static let feedSize = 50
+    /// What Jira takes at once.
+    static let bulkLimit = 100
     static let commentLimit = 50
     static let searchLimit = 30
     public static let workLimit = 100
@@ -117,7 +119,7 @@ public struct JiraClient: Sendable {
         let url = item.content.url.flatMap { URL(string: $0) }
         let documents = (item.content.bodyItems ?? []).compactMap(\.document).filter { $0.format == "ADF" }.compactMap(\.data)
         let excerpt = documents.lazy.compactMap(ADF.plainText(json:)).first
-        let link = url.flatMap(site.issueLink), message = item.content.message ?? ""
+        let link = url.flatMap(site.issueLink), message = Self.message(item.content.message ?? "", without: item.content.actor?.displayName)
         var notice = Notice(id: item.notificationId, source: .inbox, date: JiraDate.parse(item.timestamp),
                       isRead: item.readState == "read", message: message,
                       actor: item.content.actor?.displayName, avatar: AvatarURL.make(item.content.actor?.avatarURL), title: item.content.entity?.title ?? localized("(제목 없음)"),
@@ -129,7 +131,31 @@ public struct JiraClient: Sendable {
         return notice
     }
 
+    /// Jira starts most sentences with who did it, and the name is shown on its own.
+    private static func message(_ text: String, without actor: String?) -> String {
+        guard let actor, !actor.isEmpty, text.hasPrefix(actor) else { return text }
+        return text.dropFirst(actor.count).trimmingCharacters(in: .whitespaces)
+    }
+
     // MARK: Issues
+
+    /// The latest changes of these issues, by key.
+    func histories(_ keys: [String]) async throws -> [String: [IssueHistory]] {
+        struct Reply: Decodable {
+            struct Issue: Decodable { let key: String; let changelog: Log? }
+            struct Log: Decodable { let histories: [IssueHistory]? }
+            let issues: [Issue]
+        }
+        let keys = keys.compactMap(IssueQuery.key).prefix(Self.bulkLimit)
+        guard !keys.isEmpty else { return [:] }
+        var request = request("rest/api/3/issue/bulkfetch")
+        request.httpMethod = "POST"
+        // Banners wait for this.
+        request.timeoutInterval = 10
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["issueIdsOrKeys": Array(keys), "fields": ["updated"], "expand": ["changelog"]])
+        let reply = try decode(Reply.self, await send(request))
+        return Dictionary(reply.issues.map { ($0.key, $0.changelog?.histories ?? []) }, uniquingKeysWith: { first, _ in first })
+    }
 
     /// Stands in for the inbox: my issues that changed lately. Jira doesn't say who changed what here.
     public func recentIssues() async throws -> [Notice] {

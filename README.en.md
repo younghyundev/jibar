@@ -90,6 +90,8 @@ Click the dinosaur in the menu bar to view unread notifications grouped into car
 
 The left sidebar and menu bar window have Notifications and My Work tabs. Notifications are grouped into cards by ticket. My Work shows up to 100 of the most recently updated, unfinished tickets assigned to you, grouped by status. Status cards also show days remaining or overdue. Select an item to open it in the app window.
 
+When someone else changes a ticket, the notification list on the left and the menu bar window show each change on its own line. A notification shows up to three changes, such as **Due date Dec 24 → Dec 31** or **Status In Progress → In Review**, followed by a count like **and 2 more** if there are more. For long text such as the Description, it only says **Description edited**; for a title change, it shows only the new title.
+
 Read notifications appear dimmed. The Dock icon also shows the number of unread notifications.
 
 In the Notifications tab or menu bar window, click **Mark All as Read** and confirm to mark notifications received up to that point as read in Jira too. In the main window, the refresh button next to the Notifications and My Work tabs reloads both the list and the open ticket, and `⌘R` does the same. In the menu bar window, it reloads only the list.
@@ -134,7 +136,7 @@ Open settings with `⌘,` or the gear in the menu bar window. In the General tab
 
 Under **Show banners for** in the Notifications tab, you can individually turn notifications on or off for mentions, comments, assignments, status and content changes, emoji reactions, and other events. You can also turn off notifications for tickets you only watch. Mentions still produce notifications in that case. Notifications you turn off still appear in the list. If the app cannot read the notification inbox and shows recently updated tickets instead, it cannot determine notification types and does not filter them.
 
-If you allow system notifications, you can receive new notifications as banners. Under **Banner style** in the Notifications tab, use the preview to choose Detailed, Brief, or Hide content. Brief omits comment content, and Hide content only says there is a new notification. The default is Detailed. Under **Refresh every**, choose 1, 5, or 10 minutes. The default is 1 minute. Banners arrive when the app refreshes. When you open the app or menu bar window, the list refreshes immediately if it was last read more than a minute ago. If notifications for the app are turned off in macOS, a message appears above the list. Click **Open Settings** to open System Settings.
+If you allow system notifications, you can receive new notifications as banners. Under **Banner style** in the Notifications tab, use the preview to choose Detailed, Brief, or Hide content. Detailed also shows what changed, while Brief omits both comment content and changes. Hide content only says there is a new notification. The default is Detailed. Under **Refresh every**, choose 1, 5, or 10 minutes. The default is 1 minute. Banners arrive when the app refreshes. When you open the app or menu bar window, the list refreshes immediately if it was last read more than a minute ago. If notifications for the app are turned off in macOS, a message appears above the list. Click **Open Settings** to open System Settings.
 
 Turn on **Reply and mark as read from banners** in the Experimental tab in settings to show **Reply** and **Mark as Read** for comment notifications, or **Mark as Read** for other notifications, when you hover over a new banner. The switch is off by default. This experimental feature has not been fully tested and may not work correctly. Replies are posted below the original comment and the notification is marked as read. If sending fails, you receive another notification and the text stays above the ticket’s comment field until the app quits. Click **Continue Writing** to put it in the field and send it again. Buttons are unavailable with Hide content or when recently updated tickets are shown because the notification inbox cannot be read.
 
@@ -150,6 +152,7 @@ Build the app before running the demo. If you start it with `swift run`, it exit
 ## Limitations
 
 - Official support for the notification inbox API is not guaranteed. If access is blocked, the app searches for and displays your recently updated tickets instead, so some notifications may be missing.
+- Notifications do not include the changes, so the app looks for changes made by the same person at the same time in the Jira change history. If it cannot find them, it shows the original message from Jira.
 - Only the 50 most recent comments are displayed.
 - Only `atlassian.net` sites are supported.
 - Image attachments are not yet supported.

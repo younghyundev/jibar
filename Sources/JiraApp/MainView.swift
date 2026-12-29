@@ -265,7 +265,7 @@ struct DetailView: View {
         } else if let notice = model.selected {
             ContentUnavailableView {
                 Label(notice.title, systemImage: "bell")
-            } description: { Text(notice.excerpt ?? notice.message) } actions: {
+            } description: { Text(notice.excerpt ?? notice.sentence) } actions: {
                 if let url = notice.url { Button("브라우저에서 열기") { openInBrowser(url) } }
             }
         } else {

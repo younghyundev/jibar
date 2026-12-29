@@ -14,6 +14,7 @@ struct DemoTransport: Transport {
         }]
         case "search" where url.path().contains("/user/"): [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], ["accountId": "3", "displayName": "최바다"]]
         case "label": ["values": ["web", "app"]]
+        case "bulkfetch": ["issues": Self.histories]
         case "tenant_info": ["cloudId": "demo"]
         case "graphql": inbox
         case "myself": ["accountId": "1"]
@@ -97,14 +98,43 @@ struct DemoTransport: Transport {
     }
     private static func issue(_ key: String) -> DemoIssue { issues.first { $0.key == key } ?? issues[1] }
 
+    private struct Update {
+        let actor: String, issue: Int, state: String, minutes: Int
+        /// Field, old and new.
+        let changes: [(String, String?, String?)]
+    }
+
+    private static let updates = [
+        Update(actor: "박가람", issue: 4, state: "unread", minutes: 190, changes: [("duedate", day(-6), day(-2)), ("status", "대기 중", "작업 중")]),
+        Update(actor: "최바다", issue: 4, state: "unread", minutes: 240, changes: [("description", "전", "후")]),
+        Update(actor: "최바다", issue: 3, state: "read", minutes: 1500, changes: [("assignee", "이하늘", "박가람")])]
+
+    private static func day(_ days: Double) -> String { JiraDay.text(.now.addingTimeInterval(days * 86400)) }
+    private static let start = Date.now
+    private static func time(_ minutes: Int) -> String { start.addingTimeInterval(-60 * Double(minutes)).ISO8601Format() }
+
+    private static var histories: [[String: Any]] {
+        Dictionary(grouping: updates, by: \.issue).map { issue, updates in
+            ["key": "DEMO-\(issue)", "changelog": ["histories": updates.map { update in
+                ["id": "\(update.minutes)", "author": ["displayName": update.actor], "created": time(update.minutes), "items": update.changes.map { field, old, new in
+                    let isDay = field == "duedate"
+                    return ["field": field, "fieldId": field, "from": isDay ? old as Any : NSNull(), "to": isDay ? new as Any : NSNull(), "fromString": old as Any, "toString": new as Any] as [String: Any]
+                }] as [String: Any]
+            }]]
+        }
+    }
+
     private var inbox: [String: Any] {
+        // Without a text it is an update.
         let rows = [("박가람", "댓글을 남겼습니다", 1, "표 정렬이 깨져 보여요.", "unread", 10), ("이하늘", "댓글을 남겼습니다", 1, "저도 같은 증상이 있어요.", "unread", 32),
-                    ("이하늘", "회원님을 멘션했습니다", 9, "@나 확인 부탁드려요", "unread", 150), ("최바다", "상태를 변경했습니다", 3, "", "read", 1500)]
+                    ("이하늘", "회원님을 멘션했습니다", 9, "@나 확인 부탁드려요", "unread", 150)]
+            + Self.updates.map { ($0.actor, "\($0.actor) 님이 작업을 업데이트했습니다", $0.issue, "", $0.state, $0.minutes) }
         let nodes = rows.enumerated().map { index, row -> [String: Any] in
             let document = "{\"type\":\"doc\",\"content\":[{\"type\":\"text\",\"text\":\"\(row.3)\"}]}"
-            return ["headNotification": ["notificationId": "\(index)", "timestamp": Date.now.addingTimeInterval(-60 * Double(row.5)).ISO8601Format(), "readState": row.4,
-                "content": ["message": row.1, "url": "https://demo.atlassian.net/browse/DEMO-\(row.2)?focusedCommentId=1",
-                    "bodyItems": [["document": ["format": "ADF", "data": document]]], "entity": ["title": Self.issue("DEMO-\(row.2)").summary], "actor": ["displayName": row.0, "avatarURL": row.0 == "박가람" ? Self.avatar : ""]]]]
+            let isUpdate = row.3.isEmpty
+            return ["headNotification": ["notificationId": "\(index)", "timestamp": Self.time(row.5), "readState": row.4,
+                "content": ["type": isUpdate ? "updated" : "created", "message": row.1, "url": "https://demo.atlassian.net/browse/DEMO-\(row.2)\(isUpdate ? "" : "?focusedCommentId=1")",
+                    "bodyItems": isUpdate ? [] : [["document": ["format": "ADF", "data": document]]], "entity": ["title": Self.issue("DEMO-\(row.2)").summary], "actor": ["displayName": row.0, "avatarURL": row.0 == "박가람" ? Self.avatar : ""]]]]
         }
         return ["data": ["notifications": ["recent": ["nodes": nodes], "unread": ["nodes": []], "markNotificationsByIdsAsRead": "ok"]]]
     }

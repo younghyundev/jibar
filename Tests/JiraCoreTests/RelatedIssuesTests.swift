@@ -81,9 +81,9 @@ import Testing
     }
 
     @Test func showsLinksBelowTheTitle() throws {
-        #expect(!page([]).contains("<ul class=\"linked\""))
+        #expect(!page([]).contains("class=\"linked") && page([]).contains("<div id=\"children\"></div>"))
         let html = page([("relates to", Self.short("AB-2", "done")), ("relates to", Self.short("AB-3", "indeterminate")), ("<b>", Self.short("AB-4"))])
-        let list = try #require(html.firstMatch(of: /<\/h1><ul class="linked".*?<\/ul>/.dotMatchesNewlines())).output
+        let list = try #require(html.firstMatch(of: /<div id="children"><\/div><h2 class="list-name">[^<]*<span>3<\/span><\/h2><ul id="link-list" class="linked".*?<\/ul>/.dotMatchesNewlines())).output
         #expect(list.matches(of: /<li class="([^"]*)"><a href="https:\/\/[^"]*\/browse\/(AB-\d)"/).map { "\($0.output.2) \($0.output.1)" } == ["AB-3 first", "AB-2 over", "AB-4 first"])
         // The relation stands once, but is told with each.
         #expect(list.components(separatedBy: ">\(localized("관련된 일"))</span>").count == 2)
@@ -105,6 +105,27 @@ import Testing
         #expect(shown(5) == (0, false))
         #expect(shown(6) == (0, false))
         #expect(shown(8) == (3, true))
-        #expect(IssuePage.action(URL(string: IssuePage.actionPrefix + "links")!) == .showAllLinks)
+        #expect(IssuePage.action(URL(string: IssuePage.actionPrefix + "link-list")!) == .showAll("link-list"))
+        #expect(IssuePage.action(URL(string: IssuePage.actionPrefix + "other")!) == nil)
+    }
+
+    private func children(_ count: Int, done: Int) -> [Hit] {
+        (0..<count).map { Hit(key: "AB-\($0 + 2)", summary: $0 == 0 ? "<b>" : "제목", type: nil, status: "상태", statusCategory: $0 < done ? "done" : "new", updated: nil) }
+    }
+
+    @Test func showsChildrenAboveTheLinks() {
+        let list = IssuePage.childList(children(3, done: 1), site: site)
+        #expect(list.contains(localized("\(1)/\(3) 완료")) && list.contains("width:33%") && list.contains("&lt;b&gt;") && !list.contains("<b>"))
+        // What is done comes last, and there is no relation.
+        #expect(list.matches(of: /<li class="([^"]*)"><a href="https:\/\/[^"]*\/browse\/(AB-\d)"/).map { "\($0.output.2) \($0.output.1)" } == ["AB-3 ", "AB-4 ", "AB-2 over"])
+        #expect(IssuePage.childList([], site: site).isEmpty)
+        let issue = Issue(key: "AB-1", summary: "요약", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil, reporter: nil, updated: nil, description: .jira("<p>설명</p>"))
+        #expect(IssuePage.page(issue: issue, children: children(3, done: 1), comments: CommentPage(comments: [], total: 0), focus: nil, site: site).html.contains("<div id=\"children\">\(list)</div>"))
+    }
+
+    @Test func aCutListOfChildrenDoesNotCountWhatIsDone() {
+        let list = IssuePage.childList(children(8, done: 2), isCut: true, site: site)
+        #expect(!list.contains("class=\"share\"") && list.contains(localized("먼저 만든 \(8)개만 보여 줍니다.")))
+        #expect(list.components(separatedBy: "rest\"").count == 4 && list.contains(IssuePage.actionPrefix + "child-list"))
     }
 }

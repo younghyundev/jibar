@@ -11,7 +11,7 @@ public enum IssuePage {
     static let actionPrefix = "jira-app:\(UUID().uuidString.lowercased())/"
 
     /// What the page's own links and the menu of a comment ask for.
-    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAllLinks }
+    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAll(String) }
 
     /// What the menu of a comment offers. Only one's own can be changed. A change already begun in the app goes on there.
     public static func menu(for comment: Comment, me: String?, hasChange: Bool = false) -> [Action] {
@@ -23,7 +23,7 @@ public enum IssuePage {
         guard url.absoluteString.hasPrefix(actionPrefix) else { return nil }
         let request = url.absoluteString.dropFirst(actionPrefix.count)
         if request == "issue" { return .showOnWeb }
-        if request == "links" { return .showAllLinks }
+        if ["child-list", "link-list"].contains(request) { return .showAll(String(request)) }
         guard let match = request.wholeMatch(of: /([a-z]+)\/([0-9]+)/) else { return nil }
         let id = String(match.output.2)
         return switch match.output.1 {
@@ -39,7 +39,8 @@ public enum IssuePage {
         public let bodies: [String]
     }
 
-    public static func page(issue: Issue, comments: CommentPage, focus: String?, me: String? = nil, site: Site, now: Date = .now) -> Page {
+    /// `children` are those known by now; later ones go in with `childrenScript`.
+    public static func page(issue: Issue, children: [Hit] = [], comments: CommentPage, focus: String?, me: String? = nil, site: Site, now: Date = .now) -> Page {
         let threads = CommentThread.threads(comments.comments)
         // In the order they have on the page.
         let shown = threads.flatMap { ($0.first.map { [$0] } ?? []) + $0.replies }
@@ -82,21 +83,38 @@ public enum IssuePage {
         <!doctype html><html lang="\(AppLanguage.running.rawValue)"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <section class="description"><h1 class="title">\(HTML.escape(issue.summary))</h1>\(links(issue.details.links, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
+        <section class="description"><h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
         <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty\">\(localized("댓글이 없습니다."))</p>" : list)
         </body></html>
         """
         return Page(html: html, bodies: bodies)
     }
 
-    private static let linkLimit = 5
+    private static let lineLimit = 5
 
-    /// The issues linked to this one, a line for each. Those past the limit wait for `showAllLinksScript`.
+    /// The issues below this one with how many are done, for the page's `#children`. `isCut` when more may be there; then nobody knows how many are done.
+    public static func childList(_ issues: [Hit], isCut: Bool = false, site: Site) -> String {
+        guard !issues.isEmpty else { return "" }
+        let name = localized("하위 항목"), done = issues.count { $0.statusCategory == "done" }
+        let share = isCut ? "" : """
+        <span>\(HTML.escape(localized("\(done)/\(issues.count) 완료")))</span><i class="share" aria-hidden="true"><i style="width:\(100 * done / issues.count)%"></i></i>
+        """
+        let note = isCut ? "<li class=\"cut\">\(HTML.escape(localized("먼저 만든 \(issues.count)개만 보여 줍니다.")))</li>" : ""
+        return "<h2 class=\"list-name\">\(HTML.escape(name)) \(share)</h2>" + list(issues.openFirst.map { ("", false, $0) }, id: "child-list", classes: "linked plain", name: name, note: note, site: site)
+    }
+
+    /// The issues linked to this one, under their relations.
     private static func links(_ groups: [LinkGroup], site: Site) -> String {
         let lines = groups.flatMap { group in group.issues.openFirst.enumerated().map { (group.name, $0.offset == 0, $0.element) } }
         guard !lines.isEmpty else { return "" }
+        let name = localized("연결된 이슈")
+        return "<h2 class=\"list-name\">\(HTML.escape(name)) <span>\(lines.count)</span></h2>" + list(lines, id: "link-list", classes: "linked", name: name, site: site)
+    }
+
+    /// A line for each issue. Those past the limit wait for `showAllScript`.
+    private static func list(_ lines: [(relation: String, isFirst: Bool, issue: Hit)], id: String, classes: String, name: String, note: String = "", site: Site) -> String {
         // A line that says one more is there takes the room of that one.
-        let limit = lines.count == linkLimit + 1 ? lines.count : linkLimit
+        let limit = lines.count == lineLimit + 1 ? lines.count : lineLimit
         let items = lines.enumerated().map { place, line in
             let (relation, isFirst, issue) = line, title = issue.summary.isEmpty ? issue.key : issue.summary
             let color = switch issue.statusCategory { case "done": "green"; case "indeterminate": "blue"; default: "neutral" }
@@ -108,14 +126,31 @@ public enum IssuePage {
             \(issue.status.isEmpty ? "<span></span>" : "<span class=\"status \(color)\">\(HTML.escape(issue.status))</span>")</a></li>
             """
         }.joined()
-        let more = lines.count > limit ? "<li class=\"more-links\"><a href=\"\(actionPrefix)links\">\(localized("\(lines.count - limit)개 더 보기"))</a></li>" : ""
-        return "<ul class=\"linked\" role=\"list\" aria-label=\"\(HTML.escape(localized("연결된 이슈")))\">\(items)\(more)</ul>"
+        let more = lines.count > limit ? "<li class=\"more-links\"><a href=\"\(actionPrefix)\(id)\">\(localized("\(lines.count - limit)개 더 보기"))</a></li>" : ""
+        return "<ul id=\"\(id)\" class=\"\(classes)\" role=\"list\" aria-label=\"\(HTML.escape(name))\">\(items)\(more)\(note)</ul>"
     }
 
-    /// Run by the app when all links are asked for. The keyboard goes on at the first that was hidden.
-    public static let showAllLinksScript = """
-    const list = document.querySelector('.linked');
+    /// Run by the app when all of the list `id` is asked for. The keyboard goes on at the first that was hidden.
+    public static let showAllScript = """
+    const list = document.getElementById(id);
     list?.classList.add('all'); list?.querySelector('.rest a')?.focus({ preventScroll: true });
+    """
+
+    /// Run by the app with a `childList` that came after the page, and with `focus` (a comment ID or null). What is read stays where it is, first of all the comment the page was opened for, and a list shown whole stays whole.
+    public static let childrenScript = """
+    const place = document.getElementById('children');
+    if (!place) return;
+    const comment = focus && document.getElementById('comment-' + focus), isWhole = !!place.querySelector('.all');
+    const lines = () => [...place.querySelectorAll('li > a')], top = (node) => node.getBoundingClientRect().top;
+    const isSeen = (node) => node.getBoundingClientRect().bottom > 0, held = place.contains(document.activeElement) && document.activeElement.href;
+    // A line of the list is another one afterwards, known by its address.
+    const seen = comment && isSeen(comment) && top(comment) < innerHeight ? comment : scrollY > 0 && [...lines(), ...document.querySelectorAll('#link-list li, .description > .body > *, .description > .body .in > *, .comment')].find(isSeen);
+    const before = seen && top(seen), address = seen && place.contains(seen) && seen.href;
+    place.innerHTML = html;
+    if (isWhole) place.querySelector('ul')?.classList.add('all');
+    const after = address ? lines().find((line) => line.href === address) : seen;
+    if (after) scrollBy(0, top(after) - before);
+    if (held) lines().find((line) => line.href === held)?.focus({ preventScroll: true });
     """
 
     /// As a literal of the script.
@@ -263,11 +298,11 @@ public enum IssuePage {
     private static let css = """
     :root { color-scheme: light dark; --text: #292a2e; --subtle: #505258; --subtlest: #6b6e76; --link: #1868db; --surface: #ffffff;
       --border: #0b120e24; --grid: #dddee1; --head: #f0f1f2; --neutral: #0515240f; --input: #8c8f97; --brand: #1868db; --on-brand: #ffffff; --bubble: #f0f1f2; --my-bubble: #e0ecfc; --page: #f4f4f6; --cell: #ffffff; --edge: 0 0 0 0.5px #0000001a, 0 1px 2px #0000000a;
-      --s-neutral: #dddee1; --s-blue: #cfe1fd; --s-green: #baf3db; --s-yellow: #f5e989; --s-red: #ffd5d2; --s-purple: #eed7fc;
+      --s-neutral: #dddee1; --s-blue: #cfe1fd; --s-green: #baf3db; --s-yellow: #f5e989; --s-red: #ffd5d2; --s-purple: #eed7fc; --done: #4bce97;
       --p-info: #e9f2fe; --p-note: #f8eefe; --p-success: #efffd6; --p-warning: #fff5db; --p-error: #ffeceb; }
     @media (prefers-color-scheme: dark) { :root { --text: #cecfd2; --subtle: #a9abaf; --subtlest: #96999e; --link: #669df1; --surface: #1f1f21;
       --border: #e3e4f21f; --grid: #4b4d51; --head: #303134; --neutral: #ceced912; --input: #7e8188; --brand: #669df1; --on-brand: #1f1f21; --bubble: #2b2c2f; --my-bubble: #21324d; --page: #18181a; --cell: #262628; --edge: 0 0 0 0.5px #ffffff1a;
-      --s-neutral: #4b4d51; --s-blue: #123263; --s-green: #164b35; --s-yellow: #533f04; --s-red: #5d1f1a; --s-purple: #48245d;
+      --s-neutral: #4b4d51; --s-blue: #123263; --s-green: #164b35; --s-yellow: #533f04; --s-red: #5d1f1a; --s-purple: #48245d; --done: #2abb7f;
       --p-info: #1c2b42; --p-note: #35243f; --p-success: #28311b; --p-warning: #3a2c1f; --p-error: #42221f; } }
 
     /* "대비 증가" in the system's settings. */
@@ -321,15 +356,19 @@ public enum IssuePage {
     .title { font-size: 22px; line-height: 30px; margin: 0 0 12px; text-wrap: pretty; }
     a.edit { display: flex; width: fit-content; align-items: center; gap: 4px; margin-top: 16px; font-size: 12px; line-height: 16px; color: var(--subtlest); clear: both; } .edit .glyph { width: 14px; height: 14px; }
     .description { margin: -20px -24px 0; padding: 20px 24px; background: var(--page); line-height: 23px; text-wrap: pretty; } .description > .title { margin-bottom: 20px; text-wrap: balance; }
-    /* Below the title: what the issue is linked to, in columns the lines share. */
+    /* Below the title: the issues below this one and those it is linked to, in columns the lines share. With no others above them, the linked ones need no name. */
+    .list-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 12px 6px; font-size: 13px; line-height: 20px; } .list-name span { font-size: 12px; font-weight: 400; color: var(--subtlest); font-variant-numeric: tabular-nums; }
+    #children:empty + .list-name { display: none; }
+    .share { flex: none; width: 72px; height: 4px; margin-left: auto; border-radius: 2px; background: var(--s-neutral); overflow: hidden; } .share i { display: block; height: 100%; background: var(--done); }
     ul.linked { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto auto; column-gap: 10px; margin: -8px 0 20px; padding: 4px 0; list-style: none; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; }
+    #children ul.linked { grid-template-columns: minmax(0, 1fr) auto auto; margin: 0 0 16px; } #children:not(:empty) ~ ul.linked { margin-top: 0; } .plain .relation { display: none; }
     .linked li, .linked a { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; } .linked li + li { margin: 0; } .linked li.first:not(:first-child) { border-top: 1px solid var(--border); }
     .linked a, .linked a:visited { align-items: baseline; padding: 5px 14px; line-height: 20px; color: var(--text); } .linked a:hover { text-decoration: none; } .linked a:hover .name { text-decoration: underline; }
     .linked :is(.relation, .key) { font-size: 12px; color: var(--subtlest); } .linked .key { white-space: nowrap; font-variant-numeric: tabular-nums; } .linked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .linked .over .name { color: var(--subtlest); }
     .linked .status { text-align: center; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; } .linked:not(.all) .rest, .linked.all .more-links { display: none; }
-    .linked .more-links a { display: block; font-size: 12px; color: var(--link); }
+    .linked .more-links a { display: block; font-size: 12px; color: var(--link); } .linked .cut { display: block; padding: 5px 14px; font-size: 12px; color: var(--subtlest); }
     @media (max-width: 480px) {
-        ul.linked { grid-template-columns: minmax(0, 1fr) auto; } .linked .relation { grid-column: 1 / -1; } .linked :is(.relation:empty, .key) { display: none; }
+        ul.linked, #children ul.linked { grid-template-columns: minmax(0, 1fr) auto; } .linked .relation { grid-column: 1 / -1; } .linked :is(.relation:empty, .key) { display: none; }
     }
     .sec + .sec { margin-top: 20px; } .sec > :is(h1, h2, h3, h4, h5, h6) { margin: 0 12px 6px; font-size: 13px; line-height: 20px; text-wrap: balance; }
     .in { display: flow-root; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; padding: 12px 14px; } .in > :first-child { margin-top: 0; }

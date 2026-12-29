@@ -6,6 +6,8 @@ import UserNotifications
 struct JiraApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
+    init() { ScrollBars.hideWhenIdle() }
+
     var body: some Scene {
         Window("Jibar", id: "main") {
             MainView(session: delegate.session)

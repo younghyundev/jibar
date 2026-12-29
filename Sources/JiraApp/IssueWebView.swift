@@ -7,6 +7,8 @@ struct IssueWebView: NSViewRepresentable {
     let page: IssuePage.Page
     let focus: String?
     var reactors: [String: [Reactor]] = [:]
+    /// A list that came after the page; empty when the page has them itself.
+    var children = ""
     let client: JiraClient
     let zoom: Double
     let openIssue: (IssueLink) -> Void
@@ -38,7 +40,7 @@ struct IssueWebView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         if view.pageZoom != zoom { view.pageZoom = zoom }
-        guard coordinator.shown != page else { return coordinator.showReactors(in: view) }
+        guard coordinator.shown != page else { return coordinator.showLate(in: view) }
         coordinator.shown = page
         coordinator.recovery = PageRecovery()
         coordinator.load(in: view)
@@ -54,11 +56,12 @@ struct IssueWebView: NSViewRepresentable {
         private var current: WKNavigation?
         /// Whose names the page has; nil until it is filled.
         private var shownReactors: [String: [Reactor]]?
+        private var shownChildren: String?
         private var images: [ObjectIdentifier: Task<Void, Never>] = [:]
 
         func load(in webView: WKWebView) {
             guard let shown, let parent else { return }
-            shownReactors = nil
+            shownReactors = nil; shownChildren = nil
             // In place of the note. A page that is there stays until the next one is.
             if cover?.isHidden == false { cover?.showProgress() }
             current = webView.loadHTMLString(shown.html, baseURL: parent.client.site.url)
@@ -88,7 +91,7 @@ struct IssueWebView: NSViewRepresentable {
                 return action.navigationType == .other && action.request.url == parent?.client.site.url ? .allow : .cancel
             }
             if let url = action.request.url {
-                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if IssuePage.action(url) == .showAllLinks { webView.callAsyncJavaScript(IssuePage.showAllLinksScript, in: nil, in: .defaultClient) } else if let action = IssuePage.action(url) { parent?.act(action) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
+                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if case .showAll(let list) = IssuePage.action(url) { webView.callAsyncJavaScript(IssuePage.showAllScript, arguments: ["id": list], in: nil, in: .defaultClient) } else if let action = IssuePage.action(url) { parent?.act(action) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
             }
             return .cancel
         }
@@ -122,12 +125,17 @@ struct IssueWebView: NSViewRepresentable {
                 if case .failure(let error) = result { return stopped(navigation, error) }
                 cover?.hide()
                 parent.finder.pageChanged()
-                shownReactors = [:]
-                showReactors(in: webView)
+                shownReactors = [:]; shownChildren = ""
+                showLate(in: webView)
             }
         }
 
-        func showReactors(in webView: WKWebView) {
+        /// What came after the page, once that is filled.
+        func showLate(in webView: WKWebView) {
+            if let known = shownChildren, let children = parent?.children, known != children {
+                shownChildren = children
+                webView.callAsyncJavaScript(IssuePage.childrenScript, arguments: ["html": children, "focus": parent?.focus ?? NSNull()], in: nil, in: .defaultClient) { [weak self] _ in self?.parent?.finder.pageChanged() }
+            }
             guard let known = shownReactors, let reactors = parent?.reactors, known != reactors else { return }
             shownReactors = reactors
             webView.callAsyncJavaScript(IssuePage.reactorsScript, arguments: ["lines": IssuePage.reactorLines(reactors)], in: nil, in: .defaultClient)
@@ -168,7 +176,7 @@ private extension IssuePage.Action {
     var title: String {
         switch self {
         case .reply: localized("답글")
-        case .menu, .showAllLinks: localized("더 보기")
+        case .menu, .showAll: localized("더 보기")
         case .react: localized("웹에서 이모지 달기")
         case .edit: localized("수정")
         case .editOnWeb: localized("웹에서 수정")

@@ -3,6 +3,8 @@ import SwiftUI
 
 /// The tabs with the count as a mark. To VoiceOver they are the usual ones.
 struct MenuTabs: View {
+    /// Lets through what is behind the window, as the cards below it do.
+    private static let chosen = Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .controlColor : NSColor(white: 1, alpha: 0.6) })
     @Binding var tab: AppModel.Tab
     let unread: String?
     @AppStorage(Zoom.key) private var zoom = 1.0
@@ -23,7 +25,7 @@ struct MenuTabs: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 24 * zoom)
-            .background(tab == part ? AnyShapeStyle(Color(nsColor: .controlColor)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
+            .background(tab == part ? AnyShapeStyle(Self.chosen) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

@@ -237,8 +237,11 @@ struct DetailView: View {
             VStack(spacing: 0) {
                 if let issue = open.issue, let comments = open.comments, let client = model.client {
                     if session.finder.isShown { FindBar(finder: session.finder) }
-                    IssueWebView(page: IssuePage.page(issue: issue, comments: comments, focus: open.focus, me: model.me, site: client.site),
-                                 focus: open.focus, reactors: open.reactors, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
+                    // An epic's are looked for apart and come later.
+                    let children = open.children ?? [], isLate = issue.details.hasChildrenElsewhere
+                    IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site),
+                                 focus: open.focus, reactors: open.reactors,
+                                 children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
                                  menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
                         switch action {
                         case .reply(let id): model.startReply(to: id)
@@ -246,7 +249,7 @@ struct DetailView: View {
                         case .edit(let id): model.startEdit(of: id)
                         case .delete(let id): if model.canDelete(id) { doomed = id }
                         case .showOnWeb: openInBrowser(client.site.issueURL(issue.key))
-                        case .menu, .showAllLinks: break
+                        case .menu, .showAll: break
                         }
                     }
                     .id(issue.key)

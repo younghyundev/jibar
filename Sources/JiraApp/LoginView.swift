@@ -12,7 +12,7 @@ struct LoginScreen: View {
                     Dinosaur.picture(width: 84)
                     Text("Jira 로그인").font(.title.weight(.semibold)).padding(.top, 16).accessibilityAddTraits(.isHeader)
                     Text("알림과 내 작업을 브라우저 없이 봅니다").foregroundStyle(.secondary).padding(.top, 4)
-                    LoginView(session: session, isBoxed: true).padding(.top, 24)
+                    LoginView(session: session, isBoxed: true).padding(.horizontal, 20).padding(.top, 24)
                 }
                 .frame(width: 400)
                 .padding(.vertical, 24)
@@ -25,10 +25,11 @@ struct LoginScreen: View {
 
 struct LoginView: View {
     let session: Session
-    /// Draws its own box. In the settings the section is the box.
+    /// Draws a box around each field. In the settings the section is the box.
     var isBoxed = false
     var done: () -> Void = {}
-    @State private var site = ""
+    /// Only the company's name: the domain is the same for all.
+    @State private var company = ""
     @State private var email = ""
     @State private var token = ""
     @State private var message: String?
@@ -37,17 +38,12 @@ struct LoginView: View {
     @State private var attempt: Task<Void, Never>?
     @FocusState private var focus: Field?
 
-    private enum Field { case site, email, token }
+    private enum Field { case company, email, token }
     private static let tokenPage = URL(string: "https://id.atlassian.com/manage-profile/security/api-tokens")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if isBoxed {
-                fields.background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.separator) }
-            } else {
-                fields
-            }
+            if isBoxed { boxes } else { rows }
             if let message = message ?? session.model.listError {
                 Label(message, systemImage: "exclamationmark.circle").foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
@@ -60,15 +56,18 @@ struct LoginView: View {
             }
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
-            .disabled(isBusy || site.isEmpty || email.isEmpty || token.isEmpty)
+            .disabled(isBusy || Site(company: company) == nil || email.isEmpty || token.isEmpty)
             Label("토큰은 이 맥의 키체인에만 저장합니다", systemImage: "lock")
                 .font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
         .onAppear {
-            if site.isEmpty { site = session.savedSite }
+            if company.isEmpty { company = Site(session.savedSite)?.company ?? "" }
             if email.isEmpty { email = session.savedEmail }
-            focus = site.isEmpty ? .site : email.isEmpty ? .email : .token
+            focus = company.isEmpty ? .company : email.isEmpty ? .email : .token
         }
+        // Pasted. What is typed letter by letter may go on, to another domain too, so it stays until the field is left.
+        .onChange(of: company) { old, new in if Site.isPasted(new, over: old) { shorten() } }
+        .onChange(of: focus) { if focus != .company { shorten() } }
         .onDisappear {
             attempt?.cancel()
             // What is typed may still be here when it comes back.
@@ -76,23 +75,54 @@ struct LoginView: View {
         }
     }
 
-    private var fields: some View {
-        VStack(spacing: 0) {
-            row(localized("사이트"), .site) { TextField("사이트", text: $site, prompt: Text(verbatim: localized("회사이름.atlassian.net"))).focused($focus, equals: .site) }
-            line
-            row(localized("이메일"), .email) { TextField("이메일", text: $email, prompt: Text("Atlassian 계정 이메일")).focused($focus, equals: .email) }
-            line
-            row(localized("API 토큰"), .token) {
-                SecureField("API 토큰", text: $token, prompt: Text("붙여 넣기")).focused($focus, equals: .token)
-                Button("만들기") { showsSteps.toggle() }.controlSize(.small).help("API 토큰 만드는 방법")
-                    // The settings window can't scroll, so it must not grow.
-                    .popover(isPresented: Binding { showsSteps && !isBoxed } set: { showsSteps = $0 }) { steps.frame(width: 320).padding(16) }
+    private var boxes: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            box(localized("회사 주소"), .company) {
+                companyField.padding(.leading, 12)
+                Divider()
+                domain.padding(.horizontal, 12).frame(maxHeight: .infinity).background(.primary.opacity(0.045))
+            } note: {
+                if let companyNote { Text(companyNote).font(.callout).foregroundStyle(.red) }
             }
-            if showsSteps, isBoxed {
-                line
-                steps.padding(.horizontal, inset).padding(.vertical, 12)
+            box(localized("이메일"), .email) { emailField.padding(.horizontal, 12) }
+            box(localized("API 토큰"), .token) { tokenField.padding(.horizontal, 12) } action: {
+                Button { showsSteps.toggle() } label: {
+                    HStack(spacing: 3) { Text("토큰 만들기"); Image(systemName: showsSteps ? "chevron.up" : "chevron.down").imageScale(.small).accessibilityHidden(true) }
+                }
+                .buttonStyle(.link).help("API 토큰 만드는 방법").accessibilityValue(showsSteps ? "펼쳐짐" : "접힘")
+            } note: {
+                if showsSteps { steps.padding(.top, 4) }
             }
         }
+        .padding(.bottom, 2)
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            row(localized("회사 주소"), .company) { HStack(spacing: 0) { companyField; domain } }
+            if let companyNote { Text(companyNote).font(.callout).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, 8) }
+            Divider()
+            row(localized("이메일"), .email) { emailField }
+            Divider()
+            row(localized("API 토큰"), .token) {
+                tokenField
+                Button("만들기") { showsSteps.toggle() }.controlSize(.small).help("API 토큰 만드는 방법")
+                    // The settings window can't scroll, so it must not grow.
+                    .popover(isPresented: $showsSteps) { steps.frame(width: 320).padding(16) }
+            }
+        }
+    }
+
+    private var companyField: some View { TextField("회사 주소", text: $company, prompt: Text("회사이름")).focused($focus, equals: .company).accessibilityHint("뒤에 \(Site.domain)이 붙습니다") }
+    private var emailField: some View { TextField("이메일", text: $email, prompt: Text("Atlassian 계정 이메일")).focused($focus, equals: .email) }
+    private var tokenField: some View { SecureField("API 토큰", text: $token, prompt: Text("붙여 넣기")).focused($focus, equals: .token) }
+    /// The field says it too.
+    private var domain: some View { Text(verbatim: Site.domain).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true) }
+
+    /// Why the company can't be right, however it goes on.
+    private var companyNote: String? {
+        guard !Site.canBegin(with: company) else { return nil }
+        return company.contains(".") && !Site.hasDomain(company) ? localized("atlassian.net으로 끝나는 주소만 쓸 수 있습니다.") : localized("회사 이름은 영문이나 숫자로 시작하고 영문, 숫자, 하이픈(-)만 씁니다.")
     }
 
     private var steps: some View {
@@ -106,16 +136,31 @@ struct LoginView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var inset: CGFloat { isBoxed ? 14 : 0 }
-    private var line: some View { Divider().padding(.leading, inset) }
+    private func box(_ name: String, _ field: Field, @ViewBuilder content: () -> some View, @ViewBuilder action: () -> some View = { EmptyView() },
+                     @ViewBuilder note: () -> some View = { EmptyView() }) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                // The field says its name itself.
+                Text(name).font(.callout.weight(.medium)).accessibilityHidden(true)
+                Spacer(minLength: 0)
+                action().font(.callout)
+            }
+            HStack(spacing: 0, content: content)
+                .font(.system(size: 14)).textFieldStyle(.plain).labelsHidden()
+                .frame(height: 36).background(Color(nsColor: .controlBackgroundColor)).clipShape(.rect(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
+                .overlay { RoundedRectangle(cornerRadius: 9.5).inset(by: -1.5).stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: focus == field ? 3 : 0) }
+                .contentShape(.rect).onTapGesture { focus = field }
+            note()
+        }
+    }
 
     private func row(_ name: String, _ field: Field, @ViewBuilder content: () -> some View) -> some View {
         HStack(spacing: 10) {
-            // The field says its name itself.
             Text(name).accessibilityHidden(true)
             content().textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.trailing)
         }
-        .padding(.horizontal, inset).frame(minHeight: 40)
+        .frame(minHeight: 40)
         .contentShape(.rect).onTapGesture { focus = field }
     }
 
@@ -127,10 +172,14 @@ struct LoginView: View {
         .font(.callout).accessibilityElement(children: .combine)
     }
 
+    /// Leaves the name of a whole address or a link: the domain stands behind the field already.
+    private func shorten() { if let site = Site(company), site.company != company { company = site.company } }
+
     private func logIn() {
+        shorten()
         isBusy = true
         attempt = Task {
-            let answer = await session.logIn(site: site, email: email, token: token)
+            let answer = await session.logIn(company: company, email: email, token: token)
             guard !Task.isCancelled else { return }
             message = answer
             if message == nil { token = ""; done() }

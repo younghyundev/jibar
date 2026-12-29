@@ -74,7 +74,7 @@ This creates `dist/release/Jibar-<version>.zip` and prints a checksum. It signs 
 
 ## Sign in
 
-Enter your Jira site, account email, and regular API token on the sign-in screen. Click **Create** next to the API token field to see the steps and the **Open Atlassian** button. Choose an expiration date when creating the token; tokens with scopes cannot be used. After your sign-in is verified, the token is stored in this Mac's keychain.
+Enter your Jira site, account email, and regular API token on the sign-in screen. For the Jira site, enter only the company name from `companyname.atlassian.net`. The `.atlassian.net` suffix is fixed after the field. If you paste a full address or ticket link, only the company name remains. Only addresses ending in `atlassian.net` can be used. Click **Create a Token** next to the API token field to see the steps and the **Open Atlassian** button. Choose an expiration date when creating the token; tokens with scopes cannot be used. After your sign-in is verified, the token is stored in this Mac's keychain.
 
 You may see a prompt to allow keychain access when you first open the app. Allow access to read saved sign-in information. The site and email are stored in the app's settings. You can enter your sign-in information again in the app's settings.
 

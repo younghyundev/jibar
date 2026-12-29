@@ -10,6 +10,39 @@ import Testing
         }
     }
 
+    @Test func companyNameIsEnoughForASite() {
+        for text in ["example", " Example ", "example.atlassian.net", "https://example.atlassian.net/browse/AB-12?focusedCommentId=5"] {
+            #expect(Site(company: text)?.host == "example.atlassian.net", "\(text)")
+        }
+        #expect(Site("example.atlassian.net")?.company == "example")
+        for bad in ["", " ", "-example", "회사", "my company", "a/b", "me@example", "example?x", "jira.example.com", "example.com", "example.atl", "https://example.com"] {
+            #expect(Site(company: bad) == nil, "\(bad)")
+        }
+    }
+
+    @Test func halfTypedAddressIsNotYetWrong() {
+        for text in ["", "exa", "example.", "example.atl", "example.atlassian.net", "https:", "https://", "https://example.atl", "http:", "http://example.atlassian.ne", "http://example.atlassian.net"] {
+            #expect(Site.canBegin(with: text), "\(text)")
+        }
+        for text in ["회사", "my company", "me@example", "example.com", "jira.example.com", "example.atlassian.com", "example.atlassian.network", "https://example.com/browse/AB-1", "http://example.com"] {
+            #expect(!Site.canBegin(with: text), "\(text)")
+        }
+    }
+
+    @Test func pasteIsToldFromTyping() {
+        for (old, new) in [("", "example.atlassian.net"), ("example-consulting", "abc.atlassian.net"), ("example", "example.atlassian.net")] {
+            #expect(Site.isPasted(new, over: old), "\(old) -> \(new)")
+        }
+        for (old, new) in [("", "e"), ("exmple", "example"), ("example", "exampl"), ("example", ""), ("aa", "aaa"), ("example", "example")] {
+            #expect(!Site.isPasted(new, over: old), "\(old) -> \(new)")
+        }
+    }
+
+    @Test func wrongNameIsToldFromWrongDomain() {
+        for text in ["my_team.atlassian.net", "MY_TEAM.Atlassian.net/jira", "my_team.atlassian.net "] { #expect(Site.hasDomain(text), "\(text)") }
+        for text in ["example.com", "example.atlassian.network", "example.atlassian.net.example.com"] { #expect(!Site.hasDomain(text), "\(text)") }
+    }
+
     @Test func issueLinks() {
         #expect(site.issueLink(URL(string: "https://example.atlassian.net/browse/AB_C-12?focusedCommentId=5&x=1")!)
             == IssueLink(key: "AB_C-12", commentID: "5"))

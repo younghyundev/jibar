@@ -97,9 +97,9 @@ final class Session {
     }
 
     /// Checks the login with Jira before saving it. Returns what went wrong, or nil.
-    func logIn(site text: String, email: String, token: String) async -> String? {
+    func logIn(company text: String, email: String, token: String) async -> String? {
         guard !(transport is DemoTransport) else { return localized("데모에서는 로그인할 수 없습니다.") }
-        guard let site = Site(text) else { return localized("사이트는 회사이름.atlassian.net 형식으로 입력하세요.") }
+        guard let site = Site(company: text) else { return localized("atlassian.net으로 끝나는 주소만 쓸 수 있습니다.") }
         let credentials = Credentials(email: email.trimmingCharacters(in: .whitespacesAndNewlines),
                                       token: token.trimmingCharacters(in: .whitespacesAndNewlines))
         let client = JiraClient(site: site, credentials: credentials, transport: transport)

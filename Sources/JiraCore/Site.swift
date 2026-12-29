@@ -13,6 +13,37 @@ public struct Site: Equatable, Sendable {
         self.host = host
     }
 
+    /// From the login, where the domain already stands behind the field. A whole address or a link works there too.
+    public init?(company text: String) {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self.init(name.wholeMatch(of: Self.name) == nil ? name : name + Self.domain)
+    }
+
+    public static let domain = ".atlassian.net"
+    private static var name: Regex<Substring> { /[a-z0-9][a-z0-9-]*/ }
+
+    /// What tells this site from the others.
+    public var company: String { String(host.dropLast(Self.domain.count)) }
+
+    /// Whether what is typed so far can still become a site, so that nothing is called wrong half way.
+    public static func canBegin(with text: String) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), schemes = ["https://", "http://"]
+        if schemes.contains(where: { $0.hasPrefix(text) }) || Site(company: text) != nil { return true }
+        let address = text.dropFirst(schemes.first(where: text.hasPrefix)?.count ?? 0)
+        guard let start = address.prefixMatch(of: name) else { return false }
+        return domain.hasPrefix(address[start.range.upperBound...])
+    }
+
+    /// Whether more than one letter came in at once, however long the text was before.
+    public static func isPasted(_ new: String, over old: String) -> Bool {
+        let start = zip(old, new).prefix { $0 == $1 }.count
+        let end = zip(old.dropFirst(start).reversed(), new.dropFirst(start).reversed()).prefix { $0 == $1 }.count
+        return new.count - start - end > 1
+    }
+
+    /// Whether the domain is right, so that only the name can be wrong.
+    public static func hasDomain(_ text: String) -> Bool { text.lowercased().firstMatch(of: /\.atlassian\.net(?:[\/:?#]|\s*$)/) != nil }
+
     public var url: URL { URL(string: "https://\(host)/")! }
 
     public func issueURL(_ key: String) -> URL { url.appending(path: "browse/\(key)") }

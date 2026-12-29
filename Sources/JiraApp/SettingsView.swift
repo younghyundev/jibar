@@ -57,7 +57,7 @@ struct GeneralSettings: View {
             UpdateSettings(session: session)
             Section("계정") {
                 if session.model.phase == .ready, !showsLogin {
-                    LabeledContent("사이트", value: session.savedSite)
+                    LabeledContent("회사 주소", value: session.savedSite)
                     LabeledContent("이메일", value: session.savedEmail)
                     LabeledContent("로그인 정보") { Button("다시 입력…") { showsLogin = true } }
                 } else {

@@ -4,16 +4,24 @@ import SwiftUI
 /// The boxes and buttons of the details. A gray box around a value means that it can be changed.
 struct DetailCard<Content: View>: View {
     @ViewBuilder let content: Content
-    private static var fill: Color {
-        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.06) : .white })
+    @Environment(\.isOverBackdrop) private var isOverBackdrop
+    /// In the dark it lets through what is behind it anyway.
+    private var fill: Color {
+        let light = NSColor(white: 1, alpha: isOverBackdrop ? 0.5 : 1)
+        return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.06) : light })
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Self.fill, in: .rect(cornerRadius: 10))
+            .background(fill, in: .rect(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
     }
+}
+
+extension EnvironmentValues {
+    /// In a window that shows a blur of what is behind it, a card does too.
+    @Entry var isOverBackdrop = false
 }
 
 struct DetailName: View {

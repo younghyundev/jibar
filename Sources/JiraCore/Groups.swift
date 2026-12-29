@@ -1,8 +1,8 @@
 import Foundation
 
-/// My issues that have one status.
+/// My issues that have one status. In two projects the same name may stand for different categories, and those are two.
 public struct StatusGroup: Equatable, Sendable, Identifiable {
-    public var id: String { status }
+    public var id: [String?] { [status, category] }
     public let status: String
     public let category: String?
     public let issues: [Hit]
@@ -10,11 +10,9 @@ public struct StatusGroup: Equatable, Sendable, Identifiable {
     /// What is under way first, then what waits, then what is done. Within these the order of `hits` stays.
     public static func groups(_ hits: [Hit]) -> [StatusGroup] {
         let rank = ["indeterminate": 0, "new": 1, "done": 2]
-        var order: [String] = []
-        for hit in hits where !order.contains(hit.status) { order.append(hit.status) }
-        let groups = order.map { status in
-            let issues = hits.filter { $0.status == status }
-            return StatusGroup(status: status, category: issues[0].statusCategory, issues: issues)
+        var groups: [StatusGroup] = []
+        for hit in hits where !groups.contains(where: { $0.status == hit.status && $0.category == hit.statusCategory }) {
+            groups.append(StatusGroup(status: hit.status, category: hit.statusCategory, issues: hits.filter { $0.status == hit.status && $0.statusCategory == hit.statusCategory }))
         }
         return (0...3).flatMap { place in groups.filter { rank[$0.category ?? "", default: 3] == place } }
     }
@@ -26,9 +24,12 @@ public struct WorkFamily: Equatable, Sendable, Identifiable {
     public var id: String { "under \(parent?.key ?? "")" }
     /// Nil for the issues that have none.
     public let parent: Hit.Parent?
-    public let issues: [Hit]
+    /// What is under way comes first.
+    public let groups: [StatusGroup]
+    /// In the order they are shown.
+    public var issues: [Hit] { groups.flatMap(\.issues) }
 
-    /// The families with something under way first, those without a parent last. Within one, what is under way comes first.
+    /// The families with something under way first, those without a parent last.
     /// A parent that is mine too is the head of its family instead of one more line.
     public static func families(_ hits: [Hit]) -> [WorkFamily] {
         let mine = Dictionary(hits.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
@@ -42,7 +43,7 @@ public struct WorkFamily: Equatable, Sendable, Identifiable {
         return (order.filter { !$0.isEmpty } + order.filter(\.isEmpty)).map { id in
             // What is known of the issue itself is newer than what its children say about it.
             let own = mine[id].map { Hit.Parent(key: $0.key, summary: $0.summary, status: $0.status, statusCategory: $0.statusCategory) }
-            return WorkFamily(parent: own ?? members[id]?[0].parent, issues: members[id] ?? [])
+            return WorkFamily(parent: own ?? members[id]?[0].parent, groups: StatusGroup.groups(members[id] ?? []))
         }
     }
 

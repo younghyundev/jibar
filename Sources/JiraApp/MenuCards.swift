@@ -200,7 +200,7 @@ struct WorkCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 WorkHeader(group: group).padding(.horizontal, 6).padding(.top, 2)
                 ForEach(group.issues) { hit in
-                    WorkLine(model: model, hit: hit, isOpen: hit.key == openKey, hasDivider: hit.id != group.issues.first?.id, showsStatus: false) { open(hit) }
+                    WorkLine(model: model, hit: hit, isOpen: hit.key == openKey, hasDivider: hit.id != group.issues.first?.id) { open(hit) }
                 }
             }
             .padding(4)
@@ -208,7 +208,7 @@ struct WorkCard: View {
     }
 }
 
-/// My issues of one parent, under it.
+/// My issues of one parent, under it and the status each has.
 struct FamilyCard: View {
     let model: AppModel
     let family: WorkFamily
@@ -232,8 +232,14 @@ struct FamilyCard: View {
                     HStack(spacing: 6) { Text("상위 항목 없음").scaledFont(12).foregroundStyle(.secondary); Spacer(minLength: 0); count }
                         .padding(.horizontal, 6).padding(.vertical, 5).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
                 }
-                ForEach(family.issues) { hit in
-                    WorkLine(model: model, hit: hit, isOpen: hit.key == openKey, hasDivider: true, showsStatus: true) { open(hit.key) }
+                ForEach(family.groups) { group in
+                    Divider().padding(.horizontal, 6)
+                    HStack(spacing: 6) {
+                        StatusTag(name: group.status, category: group.category).help(group.status)
+                        Text("\(group.issues.count)").scaledFont(11).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 6).padding(.top, 7).padding(.bottom, 2).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                    ForEach(group.issues) { hit in WorkLine(model: model, hit: hit, isOpen: hit.key == openKey, hasDivider: false) { open(hit.key) } }
                 }
             }
             .padding(4)
@@ -245,12 +251,30 @@ struct FamilyCard: View {
     }
 }
 
+/// A status in the colors it has in an issue's text.
+private struct StatusTag: View {
+    let name: String
+    let category: String?
+
+    var body: some View {
+        Text(name).scaledFont(11, .medium).lineLimit(1).padding(.horizontal, 5).padding(.vertical, 1.5).background(Self.fill(category), in: .rect(cornerRadius: 4))
+    }
+
+    /// As `--s-blue` and the others in `IssuePage`.
+    private static func fill(_ category: String?) -> Color {
+        let (light, dark) = switch category { case "done": (0xbaf3db, 0x164b35); case "indeterminate": (0xcfe1fd, 0x123263); default: (0xdddee1, 0x4b4d51) }
+        return Color(nsColor: NSColor(name: nil) {
+            let hex = $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+        })
+    }
+}
+
 private struct WorkLine: View {
     let model: AppModel
     let hit: Hit
     let isOpen: Bool
     let hasDivider: Bool
-    let showsStatus: Bool
     let open: () -> Void
 
     var body: some View {
@@ -259,14 +283,12 @@ private struct WorkLine: View {
             if hasDivider { Divider().padding(.horizontal, 6) }
             CardButton(action: open) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if showsStatus { Circle().fill(StatusLabel.color(hit.statusCategory)).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }.accessibilityHidden(true) }
                     Text(hit.summary).scaledFont(12).lineLimit(1)
                     Spacer(minLength: 0)
                     if hit.statusCategory != "done", let deadline = Deadline(start: nil, due: hit.due) {
                         Text(deadline.text).scaledFont(11, deadline.daysLeft < 0 ? .semibold : .regular)
                             .foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).fixedSize()
                     }
-                    if showsStatus { Text(hit.status).scaledFont(11).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 90, alignment: .trailing).fixedSize() }
                 }
             }
             .background(.tint.opacity(isOpen ? 0.14 : 0), in: .rect(cornerRadius: 6))

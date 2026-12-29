@@ -18,6 +18,17 @@ import Testing
                 == ["P-2: A-4 A-3", "P-1: A-1", "-: A-2"])
     }
 
+    /// Two statuses may be under way: each has its issues together, in the order the arrow keys take.
+    @Test func groupsAFamilyByStatus() {
+        func hit(_ key: String, _ status: String, _ category: String) -> Hit { Hit(key: key, summary: key, type: nil, status: status, statusCategory: category, updated: nil) }
+        let families = WorkFamily.families([hit("A-1", "대기 중", "new"), hit("A-2", "작업 중", "indeterminate"), hit("A-3", "검수 중", "indeterminate"), hit("A-4", "작업 중", "indeterminate")])
+        #expect(families.count == 1 && families[0].groups.map(\.status) == ["작업 중", "검수 중", "대기 중"])
+        #expect(families[0].issues.map(\.key) == ["A-2", "A-4", "A-3", "A-1"])
+        // Two projects, one name.
+        let mixed = StatusGroup.groups([hit("A-1", "검토 대기", "new"), hit("B-1", "검토 대기", "indeterminate"), hit("A-2", "검토 대기", "new")])
+        #expect(mixed.map(\.category) == ["indeterminate", "new"] && mixed.map { $0.issues.map(\.key) } == [["B-1"], ["A-1", "A-2"]])
+    }
+
     @Test func aParentOfMineIsTheHeadWithItsOwnStatus() {
         let families = WorkFamily.families([hit("P-1", "indeterminate", under: "E-1"), hit("A-1", under: "P-1")])
         #expect(families.map(\.parent?.key) == ["P-1"] && families[0].parent?.status == "indeterminate" && families[0].issues.map(\.key) == ["A-1"])

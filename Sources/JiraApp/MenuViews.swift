@@ -43,6 +43,7 @@ struct MenuPanel: View {
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resized($0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.isOverBackdrop, true)
         .background(Backdrop(radius: 12))
         .task { await model.refreshIfOld() }
     }
@@ -97,7 +98,7 @@ struct MenuPanel: View {
     /// About how high the list is.
     private var workHeight: CGFloat {
         let lines = (model.work?.count ?? 0) * 26
-        let heads = grouping == .parent ? model.workFamilies.count * 56 : model.workGroups.count * 39
+        let families = model.workFamilies, heads = grouping == .parent ? families.count * 56 + families.map(\.groups.count).reduce(0, +) * 27 : model.workGroups.count * 39
         return CGFloat(lines + heads) * zoom
     }
 

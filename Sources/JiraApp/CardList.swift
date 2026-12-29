@@ -14,7 +14,7 @@ struct CardList<ID: Hashable & Sendable, Content: View>: View {
         ScrollViewReader { reader in
             ScrollView {
                 // Not lazy: `scrollTo` doesn't find an issue in a card that isn't there yet, and there are a hundred at most.
-                VStack(alignment: .leading, spacing: 8) { content }.padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 10)
+                VStack(alignment: .leading, spacing: 8) { content }.environment(\.isOverBackdrop, true).padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 10)
             }
             .focusable().focused($isFocused).focusEffectDisabled()
             // A click on a card is where the keys go on from.

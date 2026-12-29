@@ -2,7 +2,7 @@
 
 [한국어](README.md)
 
-![The Jibar logo and a pink dinosaur standing on the search bar](assets/en/hero.png)
+![A pink dinosaur inside a magnifying glass and the Jibar logo on a light purple background](assets/hero.png)
 
 Jibar is a macOS app that lets you open a search bar with a keyboard shortcut, find Jira tickets, and open them from any app. You can view notifications and your work from the menu bar, and read tickets, change their details, and write comments. The interface is in Korean on Macs set to Korean and English on other Macs.
 

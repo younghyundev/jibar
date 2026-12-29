@@ -2,7 +2,7 @@
 
 [English](README.en.md)
 
-![서치바 위에 서 있는 분홍색 공룡과 Jibar 로고](assets/hero.png)
+![연보라 바탕의 돋보기 속 분홍색 공룡과 Jibar 로고](assets/hero.png)
 
 어느 앱에서든 단축키로 서치바를 띄워 Jira 이슈를 찾아 여는 macOS 앱이에요. 메뉴 막대에서 알림과 내 작업을 보고, 이슈를 읽고 세부정보를 바꾸거나 댓글을 쓸 수 있어요.
 

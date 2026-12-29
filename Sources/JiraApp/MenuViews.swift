@@ -9,7 +9,7 @@ struct MenuPanel: View {
     let resized: (CGFloat) -> Void
     @State private var tab = AppModel.Tab.notices
     @AppStorage(Zoom.key) private var zoom = 1.0
-    /// As chosen in the main window.
+    /// The same choice as in the main window.
     @AppStorage(WorkGrouping.key) private var grouping = WorkGrouping.parent
     private var model: AppModel { session.model }
     /// Leaves room for what stands above and below the list, so that its buttons are always within reach.
@@ -82,6 +82,7 @@ struct MenuPanel: View {
         VStack(spacing: 0) {
             if model.work != nil, let error = model.workError { NoteBar(text: error) }
             if let work = model.work, !work.isEmpty {
+                WorkBar(count: work.count, grouping: $grouping)
                 MenuList(guess: workHeight, limit: listLimit) {
                     switch grouping {
                     case .parent: ForEach(model.workFamilies) { family in FamilyCard(model: model, family: family, open: openWork) }

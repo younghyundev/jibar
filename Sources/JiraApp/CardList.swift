@@ -104,8 +104,8 @@ enum WorkGrouping: String, CaseIterable {
     var name: LocalizedStringKey { switch self { case .parent: "상위 항목별"; case .status: "상태별" } }
 }
 
-/// How many there are and what they are put together by.
-private struct WorkBar: View {
+/// How many there are and what they are put together by, in the window and under the menu bar.
+struct WorkBar: View {
     let count: Int
     @Binding var grouping: WorkGrouping
 

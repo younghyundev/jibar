@@ -1,4 +1,5 @@
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
+import { startFollower } from './follower.js'
 import { drawIcons, icon } from './icons.js'
 import { onLanguage, startLanguage, word } from './language.js'
 import { startPlay } from './play.js'
@@ -58,10 +59,8 @@ function drawNotice() {
   document.getElementById('notice-text').innerHTML = NOTICES[banner]().map((line, index) => (index === 0 ? `<b>${line}</b>` : `<small>${line}</small>`)).join('')
 }
 onLanguage(drawNotice)
-// three.js is the heaviest part and only draws the dinosaur: it comes last, and only where there is a mouse to follow.
-const later = window.requestIdleCallback ?? ((run) => setTimeout(run, 200))
-const startDinosaur = () => later(() => import('./follower.js').then(({ startFollower }) => startFollower(document.getElementById('dino'))))
-const moving = matchMedia('(prefers-reduced-motion: no-preference)')
+// The dinosaur follows a mouse: without one, or with motion turned off, there is none.
+const moving = matchMedia('(prefers-reduced-motion: no-preference)'), startDinosaur = () => startFollower(document.getElementById('dino'))
 if (matchMedia('(any-hover: hover) and (any-pointer: fine)').matches) {
   if (moving.matches) startDinosaur()
   else moving.addEventListener('change', startDinosaur, { once: true })

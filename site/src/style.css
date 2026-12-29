@@ -112,7 +112,8 @@ h1 { font-size: clamp(2.3rem, 5.4vw, 4.2rem); } h2 { font-size: clamp(1.8rem, 3.
 #query, .ticket, .ticket h3, .live .row { scroll-margin: 84px 0 24px; } .links { display: flex; gap: 20px; }
 footer { max-width: 1228px; margin: 0 auto; padding: 34px 24px; display: flex; justify-content: space-between; gap: 20px; color: var(--sub); font-size: .93rem; }
 
-#dino { position: fixed; left: 0; top: 0; width: 78px; height: 78px; z-index: 20; pointer-events: none; opacity: 0; transition: opacity .3s; } #dino.ready { opacity: 1; }
+/* The app's dinosaur (public/dino.svg) in pink, in parts that move. Its eyes are open, as in the app: they show the page's colour. */
+#dino { position: fixed; left: 0; top: 0; width: 54px; height: auto; overflow: visible; z-index: 20; pointer-events: none; fill: #ff8585; opacity: 0; transition: opacity .3s; } #dino.ready { opacity: 1; } #dino .eye { fill: var(--bg); }
 @media (hover: hover) and (pointer: fine) { .quiet:hover, .language:hover, footer a:hover { color: var(--ink); } .button:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); } .button.plain:hover { background: color-mix(in srgb, var(--sunk) 90%, var(--ink)); } }
 @media (max-width: 760px) {
   .nav { padding: 0 16px; } .nav nav { gap: 6px; } .nav .quiet { display: none; } .hero { padding: 36px 20px 0; } .hero p { font-size: 1.08rem; }

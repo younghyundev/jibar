@@ -15,6 +15,7 @@ struct DemoTransport: Transport {
         }]
         case "search" where url.path().contains("/user/"): [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], ["accountId": "3", "displayName": "최바다"]]
         case "label": ["values": ["web", "app"]]
+        case "bulkfetch" where request.httpBody.map { String(decoding: $0, as: UTF8.self).contains("assignee") } == true: ["issues": Self.issues.map { ["key": $0.key, "fields": ["assignee": Self.assignee(of: $0.key)]] as [String: Any] }]
         case "bulkfetch": ["issues": Self.histories]
         case "tenant_info": ["cloudId": "demo"]
         case "graphql" where request.httpBody.map { String(decoding: $0, as: UTF8.self).contains("JiraAppReactors") } == true: Self.reactors
@@ -98,6 +99,13 @@ struct DemoTransport: Transport {
     private static func links(_ key: String) -> [[String: Any]] {
         key == "DEMO-1" ? [["type": ["inward": "relates to", "outward": "relates to"], "inwardIssue": short("DEMO-4")],
                            ["type": ["inward": "is blocked by", "outward": "blocks"], "outwardIssue": short("DEMO-9")]] : []
+    }
+    private static func assignee(of key: String) -> Any {
+        switch key {
+        case "DEMO-3", "DEMO-4": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": avatar]] as [String: Any]
+        case "DEMO-9": NSNull()
+        default: ["accountId": "1", "displayName": "이하늘"]
+        }
     }
     private static func issue(_ key: String) -> DemoIssue { issues.first { $0.key == key } ?? issues[1] }
 

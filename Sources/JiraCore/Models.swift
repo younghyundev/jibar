@@ -105,6 +105,9 @@ public struct Hit: Equatable, Sendable, Identifiable {
     }
 }
 
+/// Who an issue is assigned to, where Jira tells.
+public enum Assigned: Equatable, Sendable { case nobody, person(String, avatar: URL? = nil) }
+
 public struct CommentPage: Equatable, Sendable {
     /// Oldest first.
     public let comments: [Comment]

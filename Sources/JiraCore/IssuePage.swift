@@ -121,8 +121,8 @@ public enum IssuePage {
             let classes = [isFirst ? "first" : nil, issue.statusCategory == "done" ? "over" : nil, place >= limit ? "rest" : nil].compactMap(\.self).joined(separator: " ")
             let label = [relation, issue.summary, issue.key, issue.status].filter { !$0.isEmpty }.joined(separator: ", ")
             return """
-            <li class="\(classes)"><a href="\(HTML.escape(site.issueURL(issue.key).absoluteString))" title="\(HTML.escape("\(issue.key) \(issue.summary)"))" aria-label="\(HTML.escape(label))">\
-            <span class="relation">\(isFirst ? HTML.escape(relation) : "")</span><span class="name">\(HTML.escape(title))</span><span class="key">\(issue.summary.isEmpty ? "" : HTML.escape(issue.key))</span>\
+            <li class="\(classes)"><a href="\(HTML.escape(site.issueURL(issue.key).absoluteString))" data-key="\(HTML.escape(issue.key))" title="\(HTML.escape("\(issue.key) \(issue.summary)"))" aria-label="\(HTML.escape(label))">\
+            <span class="relation">\(isFirst ? HTML.escape(relation) : "")</span><span class="name">\(HTML.escape(title))</span><span class="key">\(issue.summary.isEmpty ? "" : HTML.escape(issue.key))</span><span class="who"></span>\
             \(issue.status.isEmpty ? "<span></span>" : "<span class=\"status \(color)\">\(HTML.escape(issue.status))</span>")</a></li>
             """
         }.joined()
@@ -221,6 +221,40 @@ public enum IssuePage {
     if (focus) document.getElementById('comment-' + focus)?.scrollIntoView({ block: 'center' });
     """
 
+    /// What `assigneesScript` takes: who to show, by issue.
+    public static func assignees(_ people: [String: Assigned]) -> [String: [String: Any]] {
+        people.mapValues { assigned in
+            switch assigned {
+            case .nobody: ["name": localized("담당자 없음"), "label": localized("담당자 없음"), "letter": "", "source": "", "isNobody": true]
+            case .person(let name, let avatar):
+                ["name": name, "label": "\(localized("담당자")) \(name)", "letter": String(name.prefix(1)), "source": avatar.flatMap(AvatarURL.onPage) ?? "", "isNobody": false]
+            }
+        }
+    }
+
+    /// Run by the app with `people` on a filled page. The lines keep a place for them, so nothing moves.
+    public static let assigneesScript = """
+    \(makeFace)
+    for (const link of document.querySelectorAll('.linked a[data-key]')) {
+      const who = link.querySelector('.who'), person = people[link.dataset.key];
+      if (!who || !person) continue;
+      const face = makeFace(person), name = document.createElement('span');
+      face.classList.toggle('none', person.isNobody); name.textContent = person.name;
+      who.classList.toggle('nobody', person.isNobody); who.title = person.label; who.replaceChildren(face, name);
+      link.dataset.label ??= link.getAttribute('aria-label'); link.setAttribute('aria-label', link.dataset.label + ', ' + person.label);
+    }
+    """
+
+    /// A picture, or the first letter of the name.
+    private static let makeFace = """
+    const makeFace = ({ letter, source }) => {
+      const face = document.createElement(source ? 'img' : 'span');
+      face.className = 'avatar';
+      if (source) { face.alt = ''; face.src = source; } else { face.textContent = letter; face.setAttribute('aria-hidden', 'true'); }
+      return face;
+    };
+    """
+
     /// What `reactorsScript` takes: a line for each comment someone reacted to.
     public static func reactorLines(_ reactors: [String: [Reactor]]) -> [[String: Any]] {
         reactors.sorted { $0.key < $1.key }.filter { !$0.value.isEmpty }.map { id, people in
@@ -236,6 +270,7 @@ public enum IssuePage {
 
     /// Run by the app with `lines` on a filled page. What is read stays where it is.
     public static let reactorsScript = """
+    \(makeFace)
     const seen = [...document.querySelectorAll('.comment')].find((comment) => comment.getBoundingClientRect().bottom > 0), top = seen?.getBoundingClientRect().top;
     document.querySelectorAll('.reactors').forEach((line) => line.remove());
     for (const { id, faces, text, names } of lines) {
@@ -243,13 +278,7 @@ public enum IssuePage {
       if (!main) continue;
       const line = document.createElement('p');
       line.className = 'reactors'; line.title = names;
-      for (const { letter, source } of faces) {
-        const face = document.createElement(source ? 'img' : 'span');
-        face.className = 'avatar';
-        if (source) { face.alt = ''; face.src = source; } else { face.textContent = letter; face.setAttribute('aria-hidden', 'true'); }
-        line.append(face);
-      }
-      line.append(text); main.append(line);
+      line.append(...faces.map(makeFace), text); main.append(line);
     }
     if (seen) scrollBy(0, seen.getBoundingClientRect().top - top);
     """
@@ -360,15 +389,21 @@ public enum IssuePage {
     .list-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 12px 6px; font-size: 13px; line-height: 20px; } .list-name span { font-size: 12px; font-weight: 400; color: var(--subtlest); font-variant-numeric: tabular-nums; }
     #children:empty + .list-name { display: none; }
     .share { flex: none; width: 72px; height: 4px; margin-left: auto; border-radius: 2px; background: var(--s-neutral); overflow: hidden; } .share i { display: block; height: 100%; background: var(--done); }
-    ul.linked { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto auto; column-gap: 10px; margin: -8px 0 20px; padding: 4px 0; list-style: none; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; }
-    #children ul.linked { grid-template-columns: minmax(0, 1fr) auto auto; margin: 0 0 16px; } #children:not(:empty) ~ ul.linked { margin-top: 0; } .plain .relation { display: none; }
+    ul.linked { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto 100px auto; column-gap: 10px; margin: -8px 0 20px; padding: 4px 0; list-style: none; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; }
+    #children ul.linked { grid-template-columns: minmax(0, 1fr) auto 100px auto; margin: 0 0 16px; } #children:not(:empty) ~ ul.linked { margin-top: 0; } .plain .relation { display: none; }
     .linked li, .linked a { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; } .linked li + li { margin: 0; } .linked li.first:not(:first-child) { border-top: 1px solid var(--border); }
     .linked a, .linked a:visited { align-items: baseline; padding: 5px 14px; line-height: 20px; color: var(--text); } .linked a:hover { text-decoration: none; } .linked a:hover .name { text-decoration: underline; }
     .linked :is(.relation, .key) { font-size: 12px; color: var(--subtlest); } .linked .key { white-space: nowrap; font-variant-numeric: tabular-nums; } .linked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .linked .over .name { color: var(--subtlest); }
+    /* The place is kept before the names come. */
+    .linked .who { align-self: center; display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; color: var(--subtle); } .linked .who > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .linked .avatar { width: 18px; height: 18px; line-height: 18px; font-size: 9px; } .linked .avatar.none { box-sizing: border-box; border: 1px dashed var(--subtlest); background: none; } .linked .nobody { color: var(--subtlest); } .linked .over .avatar { opacity: .6; }
     .linked .status { text-align: center; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; } .linked:not(.all) .rest, .linked.all .more-links { display: none; }
     .linked .more-links a { display: block; font-size: 12px; color: var(--link); } .linked .cut { display: block; padding: 5px 14px; font-size: 12px; color: var(--subtlest); }
+    @media (max-width: 600px) {
+        ul.linked { grid-template-columns: fit-content(40%) minmax(0, 1fr) auto 18px auto; } #children ul.linked { grid-template-columns: minmax(0, 1fr) auto 18px auto; } .linked .who > :last-child { display: none; }
+    }
     @media (max-width: 480px) {
-        ul.linked, #children ul.linked { grid-template-columns: minmax(0, 1fr) auto; } .linked .relation { grid-column: 1 / -1; } .linked :is(.relation:empty, .key) { display: none; }
+        ul.linked, #children ul.linked { grid-template-columns: minmax(0, 1fr) 18px auto; } .linked .relation { grid-column: 1 / -1; } .linked :is(.relation:empty, .key) { display: none; }
     }
     .sec + .sec { margin-top: 20px; } .sec > :is(h1, h2, h3, h4, h5, h6) { margin: 0 12px 6px; font-size: 13px; line-height: 20px; text-wrap: balance; }
     .in { display: flow-root; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; padding: 12px 14px; } .in > :first-child { margin-top: 0; }

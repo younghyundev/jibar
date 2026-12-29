@@ -15,6 +15,8 @@ public final class AppModel {
         public var focus: String?
         /// Who reacted, by the comment's ID. Empty also when that can't be found out.
         public var reactors: [String: [Reactor]] = [:]
+        /// Of the issues below and those linked, by key. Lacks those it can't be found out of.
+        public var assignees: [String: Assigned] = [:]
         public var error: String?
         public var isLoading = true
     }
@@ -129,6 +131,7 @@ public final class AppModel {
     @ObservationIgnored private var inboxFailures = 0
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var reacting: Task<Void, Never>?
+    @ObservationIgnored private var assigning: Task<Void, Never>?
     @ObservationIgnored private var polling: Task<Void, Never>?
     /// How long after a look at the inbox the next one comes. A change looks at once.
     public var interval: TimeInterval = AppModel.shortest { didSet { if interval != oldValue { looksSoon = true; pause?.cancel() } } }
@@ -216,7 +219,7 @@ public final class AppModel {
         await pause.value
     }
 
-    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel(); reacting?.cancel() }
+    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel(); reacting?.cancel(); assigning?.cancel() }
 
     // MARK: List
 
@@ -437,7 +440,7 @@ public final class AppModel {
     private func go(to id: Notice.ID?) -> Notice? {
         selectedID = id
         guard let notice = selected else { return nil }
-        if let link = notice.issue { openIssue(link) } else { loading?.cancel(); reacting?.cancel(); leave(); turn(to: nil); open = nil }
+        if let link = notice.issue { openIssue(link) } else { loading?.cancel(); reacting?.cancel(); assigning?.cancel(); leave(); turn(to: nil); open = nil }
         return notice
     }
 
@@ -657,7 +660,7 @@ public final class AppModel {
     }
 
     public func reloadIssue() {
-        loading?.cancel(); reacting?.cancel()
+        loading?.cancel(); reacting?.cancel(); assigning?.cancel()
         guard let link = open?.link, let client else { return }
         open?.isLoading = true
         loading = Task {
@@ -683,8 +686,14 @@ public final class AppModel {
             }
             guard isCurrent() else { return }
             open?.error = failure?.localizedDescription; open?.isLoading = false
-            showReactors(on: link)
+            if let failure { wait(asAskedIn: failure) }
+            showReactors(on: link); showAssignees(on: link)
         }
+    }
+
+    /// Never shorter than another answer asked for.
+    private func wait(asAskedIn error: any Error) {
+        if case JiraError.rateLimited(let wait) = error { quietUntil = max(quietUntil, Date.now.addingTimeInterval(wait)) }
     }
 
     /// Of its own, so that nothing waits for it. The issue does without it.
@@ -695,6 +704,25 @@ public final class AppModel {
             if cloud == nil { cloud = try? await client.cloudID() }
             guard let cloud, let reactors = try? await client.reactors(issueID: issue, comments: comments, cloudID: cloud) else { return }
             if !Task.isCancelled, open?.link == link { open?.reactors = reactors }
+        }
+    }
+
+    /// Likewise. Names shown before stay where there are no new ones.
+    private func showAssignees(on link: IssueLink) {
+        guard quietUntil <= .now, let client, let open, let issue = open.issue else { return }
+        var seen = Set<String>()
+        let keys = (issue.details.links.flatMap(\.issues) + (open.children ?? [])).map(\.key).filter { seen.insert($0).inserted }
+        guard !keys.isEmpty else { return }
+        let session = session
+        assigning = Task {
+            do {
+                let assignees = try await client.assignees(of: keys)
+                guard !Task.isCancelled, self.open?.link == link else { return }
+                self.open?.assignees = open.assignees.filter { seen.contains($0.key) }.merging(assignees) { $1 }
+            } catch {
+                // The lists do without them.
+                if session == self.session { wait(asAskedIn: error) }
+            }
         }
     }
 

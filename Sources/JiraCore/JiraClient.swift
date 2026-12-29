@@ -165,6 +165,24 @@ public struct JiraClient: Sendable {
         return Dictionary(reply.issues.map { ($0.key, $0.changelog?.histories ?? []) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// Who these issues are assigned to, by key. Neither an issue's links nor its subtasks tell that.
+    func assignees(of keys: [String]) async throws -> [String: Assigned] {
+        let keys = keys.compactMap(IssueQuery.key)
+        var found: [String: Assigned] = [:]
+        for start in stride(from: 0, to: keys.count, by: Self.bulkLimit) {
+            var request = request("rest/api/3/issue/bulkfetch")
+            request.httpMethod = "POST"
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["issueIdsOrKeys": Array(keys[start...].prefix(Self.bulkLimit)), "fields": ["assignee"]])
+            let reply = try await JSONSerialization.jsonObject(with: send(request)) as? [String: Any]
+            for issue in reply?["issues"] as? [[String: Any]] ?? [] {
+                // Null is nobody. Without the field there is no telling.
+                guard let key = issue["key"] as? String, let value = (issue["fields"] as? [String: Any])?["assignee"] else { continue }
+                if value is NSNull { found[key] = .nobody } else if let person = Details.person(value) { found[key] = .person(person.name, avatar: person.avatar) }
+            }
+        }
+        return found
+    }
+
     /// Stands in for the inbox: my issues that changed lately. Jira doesn't say who changed what here.
     public func recentIssues() async throws -> [Notice] {
         let jql = "updated >= -7d AND (assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) ORDER BY updated DESC"

@@ -9,6 +9,8 @@ struct IssueWebView: NSViewRepresentable {
     var reactors: [String: [Reactor]] = [:]
     /// A list that came after the page; empty when the page has them itself.
     var children = ""
+    /// Of the issues below and those linked, by key.
+    var assignees: [String: Assigned] = [:]
     let client: JiraClient
     let zoom: Double
     let openIssue: (IssueLink) -> Void
@@ -57,11 +59,12 @@ struct IssueWebView: NSViewRepresentable {
         /// Whose names the page has; nil until it is filled.
         private var shownReactors: [String: [Reactor]]?
         private var shownChildren: String?
+        private var shownAssignees: [String: Assigned]?
         private var images: [ObjectIdentifier: Task<Void, Never>] = [:]
 
         func load(in webView: WKWebView) {
             guard let shown, let parent else { return }
-            shownReactors = nil; shownChildren = nil
+            shownReactors = nil; shownChildren = nil; shownAssignees = nil
             // In place of the note. A page that is there stays until the next one is.
             if cover?.isHidden == false { cover?.showProgress() }
             current = webView.loadHTMLString(shown.html, baseURL: parent.client.site.url)
@@ -125,7 +128,7 @@ struct IssueWebView: NSViewRepresentable {
                 if case .failure(let error) = result { return stopped(navigation, error) }
                 cover?.hide()
                 parent.finder.pageChanged()
-                shownReactors = [:]; shownChildren = ""
+                shownReactors = [:]; shownChildren = ""; shownAssignees = [:]
                 showLate(in: webView)
             }
         }
@@ -133,8 +136,12 @@ struct IssueWebView: NSViewRepresentable {
         /// What came after the page, once that is filled.
         func showLate(in webView: WKWebView) {
             if let known = shownChildren, let children = parent?.children, known != children {
-                shownChildren = children
+                shownChildren = children; shownAssignees = [:]
                 webView.callAsyncJavaScript(IssuePage.childrenScript, arguments: ["html": children, "focus": parent?.focus ?? NSNull()], in: nil, in: .defaultClient) { [weak self] _ in self?.parent?.finder.pageChanged() }
+            }
+            if let known = shownAssignees, let assignees = parent?.assignees, known != assignees {
+                shownAssignees = assignees
+                webView.callAsyncJavaScript(IssuePage.assigneesScript, arguments: ["people": IssuePage.assignees(assignees)], in: nil, in: .defaultClient) { [weak self] _ in self?.parent?.finder.pageChanged() }
             }
             guard let known = shownReactors, let reactors = parent?.reactors, known != reactors else { return }
             shownReactors = reactors

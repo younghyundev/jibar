@@ -72,7 +72,7 @@ public enum IssuePage {
         var day: Date?
         func time(_ comment: Comment) -> String {
             guard let date = comment.created else { return "" }
-            let shown = day.map { Calendar.current.isDate($0, inSameDayAs: date) } == true ? format(date, .init(date: .omitted, time: .shortened)) : format(date, dayStyle(date, now).hour().minute())
+            let shown = day.map { Calendar.current.isDate($0, inSameDayAs: date) } == true ? format(date, .init(date: .omitted, time: .shortened)) : dayWord(date, now).map { "\($0) \(format(date, .init(date: .omitted, time: .shortened)))" } ?? format(date, dayStyle(date, now).hour().minute())
             return "<time title=\"\(HTML.escape(format(date, .init(date: .long, time: .shortened))))\">\(HTML.escape(shown))\(comment.edited ? " · " + localized("수정됨") : "")</time>"
         }
         func article(_ comment: Comment) -> String {
@@ -92,7 +92,7 @@ public enum IssuePage {
             var divider = ""
             if let date = (thread.first ?? thread.replies.first)?.created, day.map({ !Calendar.current.isDate($0, inSameDayAs: date) }) ?? true {
                 day = date
-                divider = "<h3 class=\"day\">\(HTML.escape(format(date, dayStyle(date, now).weekday(.wide))))</h3>"
+                divider = "<h3 class=\"day\">\(HTML.escape([dayWord(date, now), format(date, dayStyle(date, now).weekday(.wide))].compactMap(\.self).joined(separator: " · ")))</h3>"
             }
             let replies = thread.replies.isEmpty ? "" : "<div class=\"replies\">\(thread.replies.map(article).joined())</div>"
             return "\(divider)<div class=\"thread\">\(thread.first.map(article) ?? "<p class=\"empty\">\(localized("이전 댓글에 달린 답글"))</p>")\(replies)</div>"
@@ -633,6 +633,13 @@ public enum IssuePage {
     private static let cssHash = "sha256-" + Data(SHA256.hash(data: Data(css.utf8))).base64EncodedString()
 
     private static func format(_ date: Date, _ style: Date.FormatStyle) -> String { date.formatted(style.locale(AppLanguage.locale)) }
+
+    /// Today and yesterday have a word; the days before only their date.
+    private static func dayWord(_ date: Date, _ now: Date) -> String? {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) { return localized("오늘").capitalized }
+        return calendar.date(byAdding: .day, value: -1, to: now).map { calendar.isDate(date, inSameDayAs: $0) } == true ? localized("어제").capitalized : nil
+    }
 
     /// The year only when it isn't this one.
     private static func dayStyle(_ date: Date, _ now: Date) -> Date.FormatStyle {

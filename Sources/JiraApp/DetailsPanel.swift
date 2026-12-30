@@ -28,7 +28,7 @@ struct DetailsPanel: View {
             .disabled(model.saving(issue.key) != nil)
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in today = .now }
+        .onNewDay { today = .now }
     }
 
     @ViewBuilder private var people: some View {
@@ -88,6 +88,8 @@ struct DetailsPanel: View {
                     close()
                     if let text = chosen.map(JiraDay.text), text != day { save(text) } else if chosen == nil { save(nil) }
                 }
+                // Its days are those of the time zone it was opened in.
+                .id(TimeZone.current.identifier)
                 .task { if model.work == nil { await model.refreshWork() } }
             }
         }

@@ -135,11 +135,11 @@ import WebKit
         Comment(id: id, author: author, created: Date(timeIntervalSince1970: 1_700_000_000), edited: false, body: .jira("<p>\(text)</p>"))
     }
 
-    private func page(_ comments: [JiraCore.Comment], links: [LinkGroup] = [], description: String = "<p>설명</p>", focus: String? = nil) -> IssuePage.Page {
+    private func page(_ comments: [JiraCore.Comment], links: [LinkGroup] = [], description: String = "<p>설명</p>", focus: String? = nil, now: Date = .now) -> IssuePage.Page {
         var issue = Issue(key: "AB-1", summary: "이 티켓", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil,
                           reporter: nil, updated: nil, description: .jira(description))
         issue.details.links = links
-        return IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: comments.count), focus: focus, site: site)
+        return IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: comments.count), focus: focus, site: site, now: now)
     }
 
     private func view(_ page: IssuePage.Page) async throws -> WKWebView {
@@ -167,6 +167,23 @@ import WebKit
         #expect(try await value("document.querySelectorAll('.comment script, .comment [onclick]').length + ':' + document.querySelectorAll('#comment-2 .reactors').length + ':' + document.querySelector('.part span').textContent", in: view) == "0:1:3")
         // The new one alone comes in; the changed one is where it was.
         #expect(try await value("[...document.querySelectorAll('.comment')].map((node) => node.getAnimations().length).join()", in: view) == (moves ? "0,0,1" : "0,0,0"))
+    }
+
+    /// The words beside the days change, the comments under them don't; a reply that says its day is made anew with those who reacted.
+    @Test func midnightChangesOnlyTheWords() async throws {
+        let calendar = Calendar.current, noon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 12))!, day = 86400.0
+        func said(_ id: String, _ days: Double, to parent: String? = nil) -> JiraCore.Comment {
+            JiraCore.Comment(id: id, author: "가", created: noon.addingTimeInterval(days * day), edited: false, body: .jira("<p>\(id)</p>"), parentID: parent)
+        }
+        let some = [said("1", -5), said("2", 0, to: "1"), said("3", -1), said("4", 0)], view = try await view(page(some, now: noon))
+        try await run(IssuePage.reactorsScript, ["lines": IssuePage.reactorLines(["2": [Reactor(name: "이하늘")]])], in: view)
+        let days = "[...document.querySelectorAll('.day')].map((node) => node.textContent.split(' ')[0] + '>' + node.nextElementSibling.querySelector('.comment').id).join()"
+        #expect(try await value(days, in: view) == "12월>comment-1,어제>comment-3,오늘>comment-4")
+        _ = try await view.callAsyncJavaScript("scrollTo(0, 60)", contentWorld: .defaultClient)
+        try await update(view, to: page(some, now: noon.addingTimeInterval(day)))
+        #expect(try await value(days, in: view) == "12월>comment-1,12월>comment-3,어제>comment-4")
+        #expect(try await value(same, in: view) == "text=,comment-1=,comment-2!,comment-3=,comment-4=")
+        #expect(try await value("document.querySelector('#comment-2 time').textContent + document.querySelectorAll('#comment-2 .reactors').length + ':' + Math.round(scrollY)", in: view) == "어제 오후 12:001:60")
     }
 
     /// Text that is selected and a link that has the keyboard stay so, also the second with one address.

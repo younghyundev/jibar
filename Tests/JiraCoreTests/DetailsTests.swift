@@ -286,8 +286,25 @@ struct ThreadTests {
         let comments = [said("1", year: 2025, day: 31), said("2", day: 24), said("3", day: 24), said("4", "2", day: 25), said("5", "2", day: 24), comment("6")]
         let html = IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: 6), focus: nil, site: site, now: now).html
         #expect(html.matches(of: /<h3 class="day">(.*?)<\/h3>/).map { String($0.output.1) } == ["2025년 12월 31일 수요일", "12월 24일 목요일"])
-        #expect(html.matches(of: /<time title="(.*?)">(.*?)<\/time>/).map { String($0.output.2) } == ["오전 9:05", "오전 9:05", "12월 25일 오전 9:05 · 수정됨", "오전 9:05", "오전 9:05"])
+        #expect(html.matches(of: /<time title="(.*?)">(.*?)<\/time>/).map { String($0.output.2) } == ["오전 9:05", "오전 9:05", "어제 오전 9:05 · 수정됨", "오전 9:05", "오전 9:05"])
         #expect(html.contains("title=\"2026년 12월 25일 오전 9:05\""))
+    }
+
+    /// The same comments before and after midnight, over the turn of a year.
+    @Test func todayAndYesterdayHaveAWordBesideTheDate() {
+        let calendar = Calendar.current
+        func at(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date { calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))! }
+        func said(_ id: String, _ date: Date, to parent: String? = nil) -> JiraCore.Comment { JiraCore.Comment(id: id, author: "가", created: date, edited: false, body: .jira(id), parentID: parent) }
+        let issue = Issue(key: "AB-1", summary: "", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil, reporter: nil, updated: nil, description: .jira(""))
+        let comments = [said("1", at(2026, 12, 29, 9)), said("2", at(2026, 12, 31, 14, 10), to: "1"), said("3", at(2026, 12, 30, 0)), said("4", at(2026, 12, 31, 23, 59))]
+        func shown(_ now: Date) -> (days: [String], times: [String]) {
+            let html = IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: 4), focus: nil, site: site, now: now).html
+            return (html.matches(of: /<h3 class="day">(.*?)<\/h3>/).map { String($0.output.1) }, html.matches(of: /<time title="(.*?)">(.*?)<\/time>/).map { String($0.output.2) })
+        }
+        let before = shown(at(2026, 12, 31, 23, 59)), after = shown(at(2027, 1, 1, 0))
+        #expect(before.days == ["12월 29일 화요일", "어제 · 12월 30일 수요일", "오늘 · 12월 31일 목요일"] && before.times == ["오전 9:00", "오늘 오후 2:10", "오전 12:00", "오후 11:59"])
+        #expect(after.days == ["2026년 12월 29일 화요일", "2026년 12월 30일 수요일", "어제 · 2026년 12월 31일 목요일"] && after.times[1] == "어제 오후 2:10")
+        #expect(shown(at(2026, 12, 31, 12)).times[1] == "오늘 오후 2:10" && shown(at(2027, 1, 2, 9)).times[1] == "2026년 12월 31일 오후 2:10")
     }
 
     @Test func readsTheParentOfAReply() async throws {

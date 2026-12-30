@@ -95,7 +95,7 @@ struct VersionPanel: View {
         }
         .overlay(alignment: .topTrailing) { IconButton(name: localized("수정 버전 닫기"), icon: "xmark", size: 12, action: close).background(Color(nsColor: .windowBackgroundColor), in: .capsule).padding(6) }
         .background { EscapeKey(action: escape) }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in today = .now }
+        .onNewDay { today = .now }
         .accessibilityElement(children: .contain).accessibilityLabel(localized("수정 버전 \(version.name)"))
     }
 

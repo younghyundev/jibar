@@ -55,7 +55,7 @@ struct DayPicker: View {
                 }
             } else { content }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in today = .now }
+        .onNewDay { today = .now }
     }
 
     private var content: some View {

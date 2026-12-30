@@ -174,6 +174,8 @@ struct DetailView: View {
     let session: Session
     /// The comment asked about before it is deleted.
     @State private var doomed: String?
+    /// For the words beside the days.
+    @State private var today = Date.now
     private var model: AppModel { session.model }
     @AppStorage(Zoom.key) private var zoom = 1.0
     @AppStorage(DetailsPanel.shownKey) private var showsDetails = true
@@ -255,6 +257,7 @@ struct DetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onNewDay { today = .now }
     }
 
     @ViewBuilder private var content: some View {
@@ -265,7 +268,7 @@ struct DetailView: View {
                     // An epic's are looked for apart and come later.
                     let children = open.children ?? [], isLate = issue.details.hasChildrenElsewhere
                     ZStack(alignment: .bottom) {
-                        IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site),
+                        IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site, now: today),
                                      focus: open.focus, reactors: open.reactors,
                                      children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, room: room, visits: model.visits, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
                                      menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in

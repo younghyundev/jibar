@@ -37,6 +37,8 @@ public enum IssuePage {
         public let html: String
         /// Jira's own HTML, for `fillScript`, in the order of the page's `.raw` elements.
         public let bodies: [String]
+
+        public func has(comment id: String) -> Bool { html.contains("id=\"comment-\(HTML.escape(id))\"") }
     }
 
     /// `children` are those known by now; later ones go in with `childrenScript`.
@@ -83,7 +85,7 @@ public enum IssuePage {
         <!doctype html><html lang="\(AppLanguage.running.rawValue)"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <section class="description"><h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
+        <section class="description">\(above(issue.details.parent, site: site))<h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
         <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty\">\(localized("댓글이 없습니다."))</p>" : list)
         </body></html>
         """
@@ -91,6 +93,21 @@ public enum IssuePage {
     }
 
     private static let lineLimit = 5
+
+    /// The issue this one belongs to, over the title, which hangs from it.
+    private static func above(_ parent: Hit?, site: Site) -> String {
+        guard let parent else { return "" }
+        let title = parent.summary.isEmpty ? parent.key : parent.summary, key = parent.summary.isEmpty ? "" : "<small>\(HTML.escape(parent.key))</small>"
+        let label = [localized("상위 항목 \(parent.key) \(parent.summary)"), parent.status].filter { !$0.isEmpty }.joined(separator: ", ")
+        return """
+        <a class="above" href="\(HTML.escape(site.issueURL(parent.key).absoluteString))" title="\(HTML.escape("\(parent.key) \(parent.summary)"))" aria-label="\(HTML.escape(label))"><b>\(HTML.escape(title))</b>\(key)\(status(of: parent))</a>
+        """
+    }
+
+    private static func status(of issue: Hit) -> String {
+        let color = switch issue.statusCategory { case "done": "green"; case "indeterminate": "blue"; default: "neutral" }
+        return issue.status.isEmpty ? "" : "<span class=\"status \(color)\">\(HTML.escape(issue.status))</span>"
+    }
 
     /// The issues below this one with how many are done, for the page's `#children`. `isCut` when more may be there; then nobody knows how many are done.
     public static func childList(_ issues: [Hit], isCut: Bool = false, site: Site) -> String {
@@ -117,29 +134,55 @@ public enum IssuePage {
         let limit = lines.count == lineLimit + 1 ? lines.count : lineLimit
         let items = lines.enumerated().map { place, line in
             let (relation, isFirst, issue) = line, title = issue.summary.isEmpty ? issue.key : issue.summary
-            let color = switch issue.statusCategory { case "done": "green"; case "indeterminate": "blue"; default: "neutral" }
             let classes = [isFirst ? "first" : nil, issue.statusCategory == "done" ? "over" : nil, place >= limit ? "rest" : nil].compactMap(\.self).joined(separator: " ")
             let label = [relation, issue.summary, issue.key, issue.status].filter { !$0.isEmpty }.joined(separator: ", ")
             return """
             <li class="\(classes)"><a href="\(HTML.escape(site.issueURL(issue.key).absoluteString))" data-key="\(HTML.escape(issue.key))" title="\(HTML.escape("\(issue.key) \(issue.summary)"))" aria-label="\(HTML.escape(label))">\
             <span class="relation">\(isFirst ? HTML.escape(relation) : "")</span><span class="name">\(HTML.escape(title))</span><span class="key">\(issue.summary.isEmpty ? "" : HTML.escape(issue.key))</span><span class="who"></span>\
-            \(issue.status.isEmpty ? "<span></span>" : "<span class=\"status \(color)\">\(HTML.escape(issue.status))</span>")</a></li>
+            \(issue.status.isEmpty ? "<span class=\"unknown\"></span>" : status(of: issue))</a></li>
             """
         }.joined()
         let more = lines.count > limit ? "<li class=\"more-links\"><a href=\"\(actionPrefix)\(id)\">\(localized("\(lines.count - limit)개 더 보기"))</a></li>" : ""
         return "<ul id=\"\(id)\" class=\"\(classes)\" role=\"list\" aria-label=\"\(HTML.escape(name))\">\(items)\(more)\(note)</ul>"
     }
 
+    /// Not with "동작 줄이기" in the system's settings.
+    private static let moves = """
+    const moves = !matchMedia('(prefers-reduced-motion: reduce)').matches, curve = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    const unfold = (node, from, to, duration) => node.animate({ height: [from + 'px', to + 'px'], overflow: ['clip', 'clip'] }, { duration, easing: curve });
+    """
+
+    /// The two lists of issues are apart, but their last columns stand below each other: as wide as the widest in either. Measured apart from the columns, as a narrow page leaves out the keys, and it may get wider.
+    private static let align = """
+    const align = () => {
+      const root = document.documentElement;
+      root.toggleAttribute('data-measured', true);
+      const widths = ['status', 'key'].map((name) => [name, [...document.querySelectorAll('.linked .' + name)].map((node) => Math.ceil(node.getBoundingClientRect().width))]);
+      root.removeAttribute('data-measured');
+      for (const [name, all] of widths) if (all.length) root.style.setProperty('--' + name, Math.max(...all) + 'px');
+    };
+    """
+
     /// Run by the app when all of the list `id` is asked for. The keyboard goes on at the first that was hidden.
     public static let showAllScript = """
-    const list = document.getElementById(id);
+    \(moves)
+    \(align)
+    const list = document.getElementById(id), before = list?.offsetHeight;
     list?.classList.add('all'); list?.querySelector('.rest a')?.focus({ preventScroll: true });
+    align();
+    if (list && moves) {
+      unfold(list, before, list.offsetHeight, 280);
+      for (const line of list.querySelectorAll('.rest')) line.animate({ opacity: [0, 1] }, { duration: 200, easing: 'ease-out' });
+    }
     """
 
     /// Run by the app with a `childList` that came after the page, and with `focus` (a comment ID or null). What is read stays where it is, first of all the comment the page was opened for, and a list shown whole stays whole.
     public static let childrenScript = """
+    \(moves)
+    \(align)
     const place = document.getElementById('children');
     if (!place) return;
+    const isNew = !place.childElementCount;
     const comment = focus && document.getElementById('comment-' + focus), isWhole = !!place.querySelector('.all');
     const lines = () => [...place.querySelectorAll('li > a')], top = (node) => node.getBoundingClientRect().top;
     const isSeen = (node) => node.getBoundingClientRect().bottom > 0, held = place.contains(document.activeElement) && document.activeElement.href;
@@ -148,16 +191,28 @@ public enum IssuePage {
     const before = seen && top(seen), address = seen && place.contains(seen) && seen.href;
     place.innerHTML = html;
     if (isWhole) place.querySelector('ul')?.classList.add('all');
+    align();
     const after = address ? lines().find((line) => line.href === address) : seen;
     if (after) scrollBy(0, top(after) - before);
     if (held) lines().find((line) => line.href === held)?.focus({ preventScroll: true });
+    // Only where nothing is read yet that this would push along.
+    const next = place.nextElementSibling;
+    if (moves && isNew && !seen && scrollY === 0 && next && place.childElementCount) {
+      const end = top(next) - top(place);
+      // What stays between the two while the margin of the list is cut off.
+      place.style.cssText = 'height: 0; overflow: clip';
+      const gap = top(next) - top(place);
+      place.removeAttribute('style');
+      unfold(place, 0, end - gap, 350);
+      place.animate({ opacity: [0, 1] }, { duration: 300, easing: 'ease-out' });
+    }
     """
 
     /// As a literal of the script.
     private static let noDescription = String(decoding: (try? JSONEncoder().encode(localized("설명이 없습니다."))) ?? Data("''".utf8), as: UTF8.self)
 
-    /// Run by the app with `bodies` and `focus` (a comment ID or null) once the page has loaded.
-    public static let fillScript = """
+    /// Puts Jira's own HTML into its places, only with what is allowed there.
+    private static let filling = """
     const allowed = new Set(['A','ABBR','B','BDI','BIG','BLOCKQUOTE','BR','CAPTION','CITE','CODE','COL','COLGROUP','DD','DEL','DIV','DL','DT','EM',
       'FIGCAPTION','FIGURE','H1','H2','H3','H4','H5','H6','HR','I','IMG','INS','KBD','LI','OL','P','PRE','Q','S','SAMP','SMALL','SPAN','STRIKE',
       'STRONG','SUB','SUP','TABLE','TBODY','TD','TFOOT','TH','THEAD','TR','TT','U','UL','VAR']);
@@ -174,13 +229,21 @@ public enum IssuePage {
         if (isIcon) node.className = 'icon';
       }
     };
-    document.querySelectorAll('.raw').forEach((place, index) => {
-      const parsed = new DOMParser().parseFromString('<!doctype html><body>' + (bodies[index] ?? ''), 'text/html').body;
+    const put = (place, html) => {
+      const parsed = new DOMParser().parseFromString('<!doctype html><body>' + html, 'text/html').body;
       clean(parsed);
       place.replaceChildren(...parsed.childNodes);
-    });
-    const description = document.querySelector('.description > .raw');
-    if (description) {
+    };
+    // What the description and each comment are made of, for `updateScript` to see which have changed. Tells the HTML of each place.
+    const stamp = (root, bodies) => {
+      const htmlOf = new Map([...root.querySelectorAll('.raw')].map((place, index) => [place, bodies[index] ?? '']));
+      for (const node of root.querySelectorAll('.description, .comment')) node.source = node.outerHTML + (htmlOf.get(node.querySelector('.raw')) ?? '');
+      return htmlOf;
+    };
+    // The sections of a description and what the styles need to know of it.
+    const dress = (section) => {
+      const description = section.querySelector(':scope > .raw');
+      if (!description) return;
       const isBlank = (node) => node.nodeType === 3 ? !node.data.trim() : ['BR', 'HR'].includes(node.nodeName) || node.nodeName === 'P' && !node.textContent.trim() && !node.querySelector('img');
       const highest = [...description.children].map((node) => node.nodeName).filter((name) => /^H[1-6]$/.test(name)).sort()[0];
       const parts = [[null, []]];
@@ -213,12 +276,118 @@ public enum IssuePage {
         if (!isAlone) { table.before(place); place.append(table); }
         place.className = 'table';
       }
-      if (!description.childElementCount && !document.querySelector('.description > .empty')) {
+      if (!description.childElementCount && !section.querySelector(':scope > .empty')) {
         const note = document.createElement('p');
         note.className = 'empty'; note.textContent = \(noDescription); description.append(note);
       }
-    }
+    };
+    """
+
+    /// Run by the app with `bodies` and `focus` (a comment ID or null) once the page has loaded.
+    public static let fillScript = """
+    \(align)
+    align();
+    \(filling)
+    for (const [place, html] of stamp(document, bodies)) put(place, html);
+    const section = document.querySelector('.description');
+    if (section) dress(section);
     if (focus) document.getElementById('comment-' + focus)?.scrollIntoView({ block: 'center' });
+    """
+
+    /// Run by the app on a filled page to make it the page `html` with `bodies`, a later one of the same issue. Only what has changed is replaced, and what is read stays where it is.
+    /// The page goes to the comment `focus` when that is new, or when `goes`. With `isLate` the issues below come apart, by `childrenScript`; those there stay until then.
+    /// A comment of one's own flies up from the field below the page, where it was written. Those of others rise into their place.
+    public static let updateScript = """
+    \(moves)
+    \(align)
+    \(filling)
+    const next = new DOMParser().parseFromString(html, 'text/html').body, htmlOf = stamp(next, bodies);
+    const top = (node) => node.getBoundingClientRect().top, comments = () => [...document.querySelectorAll('.comment')];
+    const parts = () => [...document.querySelectorAll('.description, .part, .day, .comment')], nameOf = (node) => node.id || (node.matches('.day') ? node.textContent : node.classList[0]);
+    const section = document.querySelector('.description'), later = next.querySelector('.description');
+    if (!section || !later) throw new Error('not filled');
+    const before = new Map(parts().map((node) => [nameOf(node), top(node)])), known = new Set(comments().map((node) => node.id));
+    const isAtEnd = document.documentElement.scrollHeight - innerHeight - scrollY < 40, held = section.contains(document.activeElement) && document.activeElement.href;
+    // The first of those that will still be there is what the page keeps to.
+    // The parts of the description, by what they say and how often that was said before.
+    const blocks = (root) => {
+      const times = new Map();
+      return new Map([...root.querySelectorAll('.linked a[data-key], .body .in > *, .body .sec > :is(h1, h2, h3, h4, h5, h6)')].map((node) => {
+        const text = node.dataset.key ? node.closest('ul').id + node.dataset.key : node.textContent, time = (times.get(text) ?? 0) + 1;
+        times.set(text, time);
+        return [text + ' ' + time, node];
+      }));
+    };
+    const read = scrollY > 0 ? [...blocks(section)].filter(([, node]) => node.getBoundingClientRect().bottom > 0).map(([name, node]) => [name, top(node)]) : [];
+    const seen = section.getBoundingClientRect().bottom > 0 ? [] : comments().filter((node) => node.getBoundingClientRect().bottom > 0).map((node) => node.id);
+    if (later.source === section.source) {
+      // Those that came later may be gone since.
+      if (!isLate && !later.querySelector('#children')?.childElementCount) section.querySelector('#children')?.replaceChildren();
+      later.remove();
+    } else {
+      // The names, which came later too. One issue may stand in several lines.
+      const lines = new Map([...section.querySelectorAll('.linked a[data-key]')].map((line) => [line.dataset.key, line.querySelector('.who')]));
+      const place = later.querySelector('#children'), there = section.querySelector('#children');
+      if (isLate && place && there) place.replaceChildren(...there.childNodes);
+      for (const line of later.querySelectorAll('.linked a[data-key]')) {
+        const who = line.querySelector('.who'), old = lines.get(line.dataset.key);
+        if (!old?.childElementCount || who.childElementCount) continue;
+        line.dataset.label = line.getAttribute('aria-label'); line.setAttribute('aria-label', line.dataset.label + ', ' + old.title);
+        who.replaceWith(old.cloneNode(true));
+      }
+      for (const list of section.querySelectorAll('ul.all')) later.querySelector('#' + list.id)?.classList.add('all');
+      for (const node of later.querySelectorAll(':scope > .raw')) put(node, htmlOf.get(node) ?? '');
+      dress(later);
+      section.replaceWith(later);
+      if (held) [...later.querySelectorAll('a')].find((link) => link.href === held)?.focus({ preventScroll: true });
+      align();
+    }
+    for (const comment of next.querySelectorAll('.comment')) {
+      const old = document.getElementById(comment.id), raw = comment.querySelector('.raw'), reactors = old?.querySelector('.reactors');
+      if (raw) put(raw, htmlOf.get(raw) ?? '');
+      if (reactors) comment.querySelector('.main').append(old.source === comment.source ? reactors.cloneNode(true) : reactors);
+    }
+    // What stays isn't touched, not even moved: it may be selected, or have the keyboard.
+    const keyOf = (node) => node.matches('.thread') ? 'thread ' + node.querySelector('.comment')?.id : nameOf(node);
+    const sync = (parent, there, wanted) => {
+      const keys = new Set(wanted.map(keyOf)), kept = new Map();
+      for (const node of there) { const key = keyOf(node); if (keys.has(key) && !kept.has(key)) kept.set(key, node); else node.remove(); }
+      let spot = kept.values().next().value ?? null;
+      for (const node of wanted) {
+        const same = kept.get(keyOf(node));
+        if (!same) { parent.insertBefore(node, spot); continue; }
+        if (same === spot) spot = same.nextElementSibling; else parent.insertBefore(same, spot);
+        if (same.matches('.thread, .replies')) sync(same, [...same.children], [...node.children]);
+        else if (same.matches('.comment') ? same.source !== node.source : same.outerHTML !== node.outerHTML) same.replaceWith(node);
+      }
+    };
+    sync(document.body, [...document.body.children].slice(1), [...next.children]);
+
+    // An older one can come into the page above those known, when one of them is gone. That isn't news.
+    const all = comments(), first = all.findIndex((node) => known.has(node.id)), fresh = all.filter((node, index) => index > first && !known.has(node.id));
+    const goal = focus && document.getElementById('comment-' + focus), isSent = !!goal && fresh.includes(goal), anchor = seen.map((id) => document.getElementById(id)).find(Boolean);
+    if (goal && (goes || isSent)) goal.scrollIntoView({ block: 'center' }); else {
+      if (anchor) scrollBy(0, top(anchor) - before.get(anchor.id)); else if (read.length && !section.isConnected) {
+        const there = blocks(later), found = read.find(([name]) => there.has(name));
+        if (found) scrollBy(0, top(there.get(found[0])) - found[1]);
+      }
+      if (isAtEnd && fresh.length) scrollTo(0, document.documentElement.scrollHeight);
+    }
+    if (!moves) return;
+    const field = 24, away = new Map(parts().map((node) => [node, before.get(nameOf(node)) - top(node)]).filter(([, way]) => Math.abs(way) >= 1 && Math.abs(way) < innerHeight)), place = isSent && goal.querySelector('.body').getBoundingClientRect();
+    // Those there make room. Further than the page is high they would only rush by.
+    if (fresh.length) for (const [node, way] of away) node.animate({ transform: [`translateY(${way}px)`, 'none'] }, { duration: 300, easing: curve });
+    for (const node of fresh) {
+      if (!isSent || node !== goal) {
+        // Together with the one before it, so that they don't meet.
+        const way = away.get(all.slice(0, all.indexOf(node)).findLast((other) => known.has(other.id))) ?? 0;
+        node.animate({ opacity: [0, 1], transform: [`translateY(${way + 14}px)`, 'none'] }, { duration: 300, easing: curve }); continue;
+      }
+      node.querySelector('.body').animate({ transform: [`translate(${field - place.left}px, ${innerHeight - place.top}px)`, 'none'] }, { duration: 400, easing: curve });
+      // Over the comments it passes.
+      node.querySelector('.main').animate({ zIndex: [1, 1] }, { duration: 400 });
+      for (const part of node.querySelectorAll('.avatar, header')) part.animate({ opacity: [0, 1] }, { duration: 200, delay: 180, easing: 'ease-out', fill: 'backwards' });
+    }
     """
 
     /// What `assigneesScript` takes: who to show, by issue.
@@ -235,12 +404,15 @@ public enum IssuePage {
     /// Run by the app with `people` on a filled page. The lines keep a place for them, so nothing moves.
     public static let assigneesScript = """
     \(makeFace)
+    \(moves)
+    let count = 0;
     for (const link of document.querySelectorAll('.linked a[data-key]')) {
       const who = link.querySelector('.who'), person = people[link.dataset.key];
       if (!who || !person) continue;
-      const face = makeFace(person), name = document.createElement('span');
+      const face = makeFace(person), name = document.createElement('span'), isNew = !who.childElementCount;
       face.classList.toggle('none', person.isNobody); name.textContent = person.name;
       who.classList.toggle('nobody', person.isNobody); who.title = person.label; who.replaceChildren(face, name);
+      if (moves && isNew && who.offsetParent) who.animate({ opacity: [0, 1], transform: ['translateY(4px)', 'none'], filter: ['blur(2px)', 'none'] }, { duration: 300, delay: Math.min(count++, 6) * 40, easing: curve, fill: 'backwards' });
       link.dataset.label ??= link.getAttribute('aria-label'); link.setAttribute('aria-label', link.dataset.label + ', ' + person.label);
     }
     """
@@ -384,20 +556,24 @@ public enum IssuePage {
     .empty, time { color: var(--subtlest); }
     .title { font-size: 22px; line-height: 30px; margin: 0 0 12px; text-wrap: pretty; }
     a.edit { display: flex; width: fit-content; align-items: center; gap: 4px; margin-top: 16px; font-size: 12px; line-height: 16px; color: var(--subtlest); clear: both; } .edit .glyph { width: 14px; height: 14px; }
+    /* The issue this one belongs to, and the line from it to the title. */
+    .above { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin: 0 0 4px; font-size: 14px; line-height: 20px; white-space: nowrap; } .above, .above:visited { color: var(--subtle); } .above:hover { text-decoration: none; } .above:hover b { text-decoration: underline; }
+    .above b { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .above small { flex: none; font-size: 12px; color: var(--subtlest); font-variant-numeric: tabular-nums; } .above .status { flex: 0 0 auto; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+    .above + .title { position: relative; padding-left: 26px; } .above + .title::before { content: ""; position: absolute; left: 7px; top: -2px; width: 11px; height: 17px; border: solid var(--input); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 7px; opacity: .6; }
     .description { margin: -20px -24px 0; padding: 20px 24px; background: var(--page); line-height: 23px; text-wrap: pretty; } .description > .title { margin-bottom: 20px; text-wrap: balance; }
     /* Below the title: the issues below this one and those it is linked to, in columns the lines share. With no others above them, the linked ones need no name. */
     .list-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 12px 6px; font-size: 13px; line-height: 20px; } .list-name span { font-size: 12px; font-weight: 400; color: var(--subtlest); font-variant-numeric: tabular-nums; }
     #children:empty + .list-name { display: none; }
     .share { flex: none; width: 72px; height: 4px; margin-left: auto; border-radius: 2px; background: var(--s-neutral); overflow: hidden; } .share i { display: block; height: 100%; background: var(--done); }
-    ul.linked { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto 100px auto; column-gap: 10px; margin: -8px 0 20px; padding: 4px 0; list-style: none; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; }
+    ul.linked { display: grid; box-sizing: border-box; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto 100px auto; column-gap: 10px; margin: -8px 0 20px; padding: 4px 0; list-style: none; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; }
     #children ul.linked { grid-template-columns: minmax(0, 1fr) auto 100px auto; margin: 0 0 16px; } #children:not(:empty) ~ ul.linked { margin-top: 0; } .plain .relation { display: none; }
     .linked li, .linked a { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; } .linked li + li { margin: 0; } .linked li.first:not(:first-child) { border-top: 1px solid var(--border); }
     .linked a, .linked a:visited { align-items: baseline; padding: 5px 14px; line-height: 20px; color: var(--text); } .linked a:hover { text-decoration: none; } .linked a:hover .name { text-decoration: underline; }
-    .linked :is(.relation, .key) { font-size: 12px; color: var(--subtlest); } .linked .key { white-space: nowrap; font-variant-numeric: tabular-nums; } .linked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .linked .over .name { color: var(--subtlest); }
+    .linked :is(.relation, .key) { font-size: 12px; color: var(--subtlest); } .linked .key { white-space: nowrap; font-variant-numeric: tabular-nums; min-width: var(--key, 0); } .linked .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .linked .over .name { color: var(--subtlest); }
     /* The place is kept before the names come. */
     .linked .who { align-self: center; display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; color: var(--subtle); } .linked .who > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .linked .avatar { width: 18px; height: 18px; line-height: 18px; font-size: 9px; } .linked .avatar.none { box-sizing: border-box; border: 1px dashed var(--subtlest); background: none; } .linked .nobody { color: var(--subtlest); } .linked .over .avatar { opacity: .6; }
-    .linked .status { text-align: center; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; } .linked:not(.all) .rest, .linked.all .more-links { display: none; }
+    .linked .status { box-sizing: border-box; min-width: var(--status, 0); text-align: center; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; } .linked .unknown { min-width: var(--status, 0); } .linked:not(.all) .rest, .linked.all .more-links { display: none; }
     .linked .more-links a { display: block; font-size: 12px; color: var(--link); } .linked .cut { display: block; padding: 5px 14px; font-size: 12px; color: var(--subtlest); }
     @media (max-width: 600px) {
         ul.linked { grid-template-columns: fit-content(40%) minmax(0, 1fr) auto 18px auto; } #children ul.linked { grid-template-columns: minmax(0, 1fr) auto 18px auto; } .linked .who > :last-child { display: none; }
@@ -405,6 +581,7 @@ public enum IssuePage {
     @media (max-width: 480px) {
         ul.linked, #children ul.linked { grid-template-columns: minmax(0, 1fr) 18px auto; } .linked .relation { grid-column: 1 / -1; } .linked :is(.relation:empty, .key) { display: none; }
     }
+    :root[data-measured] .linked :is(.key, .status) { position: absolute; display: block; width: max-content; min-width: 0; }
     .sec + .sec { margin-top: 20px; } .sec > :is(h1, h2, h3, h4, h5, h6) { margin: 0 12px 6px; font-size: 13px; line-height: 20px; text-wrap: balance; }
     .in { display: flow-root; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; padding: 12px 14px; } .in > :first-child { margin-top: 0; }
     .in :is(h1, h2, h3, h4, h5, h6) { font-size: 14px; line-height: 20px; margin-top: 20px; } .in :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
@@ -432,6 +609,7 @@ public enum IssuePage {
     .main header { display: flex; align-items: center; gap: 6px; height: 20px; white-space: nowrap; } header b { font-size: 13px; min-width: 3em; overflow: hidden; text-overflow: ellipsis; } header time { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } time { font-size: 12px; font-variant-numeric: tabular-nums; }
     .acts { flex: none; display: flex; gap: 2px; margin-left: 2px; opacity: 0; } .comment:hover .acts, .comment:focus-within .acts, .focus .acts { opacity: 1; }
     .acts a { display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--subtle); } .acts a:hover { background: var(--neutral); text-decoration: none; }
+    @media (prefers-reduced-motion: no-preference) { .acts a { transition: background-color .2s ease-out, scale .15s cubic-bezier(.22, 1, .36, 1); } .acts a:hover { transition-duration: .12s, .15s; } .acts a:active { scale: .95; transition-duration: .12s, .08s; } }
     .main .body { display: flow-root; box-sizing: border-box; width: fit-content; max-width: 100%; margin-top: 4px; padding: 8px 12px; border-radius: 4px 14px 14px 14px; background: var(--bubble); }
     .main th { background: var(--neutral); } .finding ::selection { background: #ffd54a; color: #1f1f21; }
     /* In a small window, or enlarged: the time goes below the name, and the reply's link keeps its icon only. */

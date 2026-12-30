@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Back from the system's settings, perhaps, or to look at the list.
     func applicationDidBecomeActive(_ notification: Notification) {
         Task { await session.checkAlerts() }
-        Task { await session.model.refreshIfOld() }
+        Task { await session.model.refreshIfOld(); await session.model.catchUp() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

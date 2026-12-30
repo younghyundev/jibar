@@ -65,6 +65,7 @@ final class Session {
         setInterval()
         HotKey.shared.action = { [weak self] in self?.quickPanel.toggle() }
         model.onNew = { [weak self] in self?.announce($0) }
+        model.isIssueInSight = { NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible && $0.occlusionState.contains(.visible) } }
         if transport is DemoTransport {
             model.connect(JiraClient(site: DemoTransport.site, credentials: Credentials(email: "demo", token: "demo"), transport: transport))
             return

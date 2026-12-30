@@ -58,10 +58,13 @@ struct Sidebar: View {
                 UpdateNote(session: session)
                 AlertsNote(session: session)
                 if model.tab == .notices { MarkAllBar(model: model).padding(.horizontal, 14).padding(.bottom, 6) }
-                switch model.tab {
-                case .notices: NoticeList(model: model)
-                case .work: WorkList(model: model)
+                VStack(spacing: 0) {
+                    switch model.tab {
+                    case .notices: NoticeList(model: model)
+                    case .work: WorkList(model: model)
+                    }
                 }
+                .arrives(at: model.tab == .notices ? 0 : 1)
             } else {
                 HitList(model: model)
             }
@@ -305,7 +308,10 @@ private struct CopyLinkButton: View {
     init(session: Session) { self.session = session; _shown = State(initialValue: session.linkCopies) }
 
     var body: some View {
-        Button(isDone ? "링크를 복사했습니다" : "링크 복사", systemImage: isDone ? "checkmark" : "link", action: session.copyLink)
+        Button(action: session.copyLink) {
+            Label { Text(isDone ? "링크를 복사했습니다" : "링크 복사") } icon: { Image(systemName: isDone ? "checkmark" : "link").contentTransition(.symbolEffect(.replace)) }
+        }
+            .animation(Motion.move(), value: isDone)
             .help("티켓 링크 복사 (⇧⌘C)")
             // Also after the menu's command; a second copy shows the mark for its full time.
             .task(id: session.linkCopies) {

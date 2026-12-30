@@ -206,9 +206,40 @@ public final class AppModel {
                 await self?.learnAccount()
                 // Kept fresh once someone has looked at it.
                 if self?.work != nil || self?.workError != nil { await self?.refreshWork() }
+                await self?.catchUp()
                 guard !Task.isCancelled else { return }
                 await self?.rest(wait)
             }
+        }
+    }
+
+    /// Whether someone can see the open issue now. Else it isn't kept up to date.
+    @ObservationIgnored public var isIssueInSight: () -> Bool = { false }
+    /// When the open issue was last read.
+    @ObservationIgnored var issueLook = Date.distantPast
+
+    /// Reads the open issue again without a word: what others write appears while it is looked at. Not while it is changed here.
+    public func catchUp() async {
+        func isFree() -> Bool { edits.isEmpty && sending.isEmpty && deleting.isEmpty && open?.isLoading == false }
+        guard phase == .ready, quietUntil <= .now, isFree(), Date.now.timeIntervalSince(issueLook) > Self.shortest / 2, isIssueInSight() else { return }
+        // What couldn't be read is asked for in full.
+        guard open?.error == nil, let client, let link = open?.link, let issue = open?.issue, let comments = open?.comments else { return reloadIssue() }
+        let look = Date.now, session = session, ask = ask()
+        issueLook = look
+        do {
+            async let laterComments = client.comments(link.key)
+            let later = try await client.issue(link.key), page = try await laterComments
+            let children = later.details.hasChildrenElsewhere ? try await client.children(of: later.key) : later.details.children
+            // Whoever read or changed it meanwhile knows better.
+            guard session == self.session, issueLook == look, isFree(), var now = open, now.link == link, now.issue == issue, now.comments == comments else { return }
+            now.issue = later; now.comments = page; now.children = children
+            if now != open { open = now }
+            learn(hit(later), about: later.key, from: ask)
+            reacting?.cancel(); assigning?.cancel()
+            showReactors(on: link); showAssignees(on: link)
+        } catch {
+            // It stays as it was. The next look may do better.
+            if session == self.session { wait(asAskedIn: error) }
         }
     }
 
@@ -659,12 +690,28 @@ public final class AppModel {
         if let key = open?.issue?.key { editErrors[newSlot(key)] = nil }
     }
 
+    /// Wait for the comments of the open issue.
+    @ObservationIgnored private var commentWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Counts the readings of the open issue. One that a later took over from has nothing to tell.
+    @ObservationIgnored private var reading = 0
+
+    private func commentsRead() async {
+        if open?.isLoading == true { await withCheckedContinuation { commentWaiters.append($0) } }
+    }
+
     public func reloadIssue() {
         loading?.cancel(); reacting?.cancel(); assigning?.cancel()
         guard let link = open?.link, let client else { return }
-        open?.isLoading = true
+        open?.isLoading = true; issueLook = .now; reading += 1
+        let turn = reading
         loading = Task {
             @MainActor func isCurrent() -> Bool { !Task.isCancelled && open?.link == link }
+            @MainActor func tellWaiters() {
+                guard turn == reading else { return }
+                commentWaiters.forEach { $0.resume() }; commentWaiters = []
+            }
+            // Also when this is given up.
+            defer { tellWaiters() }
             async let comments = client.comments(link.key)
             async let account: Void = learnAccount()
             var failure: Error?
@@ -678,6 +725,7 @@ public final class AppModel {
                 await account
                 if isCurrent() { open?.comments = page }
             } catch { failure = failure ?? error }
+            if isCurrent() { tellWaiters() }
             if isCurrent(), let issue = open?.issue, issue.details.hasChildrenElsewhere {
                 do {
                     let children = try await client.children(of: issue.key)
@@ -712,7 +760,8 @@ public final class AppModel {
         guard quietUntil <= .now, let client, let open, let issue = open.issue else { return }
         var seen = Set<String>()
         let keys = (issue.details.links.flatMap(\.issues) + (open.children ?? [])).map(\.key).filter { seen.insert($0).inserted }
-        guard !keys.isEmpty else { return }
+        // Else their names would count as shown when they come back.
+        guard !keys.isEmpty else { if !open.assignees.isEmpty { self.open?.assignees = [:] }; return }
         let session = session
         assigning = Task {
             do {
@@ -1035,9 +1084,13 @@ public final class AppModel {
                 return
             }
             let posted = try await client.addComment(text, to: key, mentions: mentions[slot] ?? Mentions(), parentID: reply?.parentID)
+            if self.client?.account == slot.account, open?.link.key == key {
+                open?.focus = posted.id; reloadIssue()
+                // The text leaves the field as the comment appears.
+                await commentsRead()
+            }
             drafts[slot] = nil; mentions[slot] = nil; mentionHistory[slot] = nil; replies[slot] = nil
             if let reply, posted.parentID != reply.parentID { sendErrors[slot] = localized("올라갔지만 Jira가 답글이 아닌 새 댓글로 저장했습니다.") }
-            if self.client?.account == slot.account, open?.link.key == key { open?.focus = posted.id; reloadIssue() }
         } catch {
             sendErrors[slot] = error.localizedDescription
             // It may have been changed elsewhere; starting again needs what it says now.

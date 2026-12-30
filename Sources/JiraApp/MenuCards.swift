@@ -8,9 +8,12 @@ struct MenuTabs: View {
     @Binding var tab: AppModel.Tab
     let unread: String?
     @AppStorage(Zoom.key) private var zoom = 1.0
+    @Namespace private var space
 
     var body: some View {
         HStack(spacing: 2) { part(.notices, localized("알림"), count: unread); part(.work, localized("내 작업")) }
+            // Behind both names, so that it slides under them. They don't move: one that gets bolder would fade out meanwhile.
+            .background { RoundedRectangle(cornerRadius: 6).fill(Self.chosen).matchedGeometryEffect(id: tab, in: space, isSource: false).animation(Motion.move(), value: tab) }
             .padding(2).background(.primary.opacity(0.07), in: .rect(cornerRadius: 8))
             .accessibilityRepresentation { TabPicker(tab: $tab, unread: unread) }
     }
@@ -25,7 +28,7 @@ struct MenuTabs: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 24 * zoom)
-            .background(tab == part ? AnyShapeStyle(Self.chosen) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6))
+            .matchedGeometryEffect(id: part, in: space)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -69,14 +72,16 @@ struct NoticeCard: View {
                 ForEach(showsAll ? group.notices[...] : group.notices.prefix(Self.lineLimit)) { notice in
                     CardButton { open(notice) } label: { NoticeLine(notice: notice, isMarked: marksUnread && !notice.isRead && unread.count < group.notices.count) }
                         .accessibilityValue(notice.isRead ? "" : "안 읽음")
-                        .contextMenu { menu(notice.isRead ? [] : [notice], url: notice.url) }.opacity(opacity(notice.isRead))
+                        .contextMenu { menu(notice.isRead ? [] : [notice], url: notice.url) }.opacity(opacity(notice.isRead)).transition(Motion.row)
                 }
                 if !showsAll, group.notices.count > Self.lineLimit {
-                    CardButton { showsAll = true } label: { Text("알림 \(group.notices.count - Self.lineLimit)개 더 보기").scaledFont(11).foregroundStyle(.secondary) }
+                    CardButton { withAnimation(Motion.move(0.28)) { showsAll = true } } label: { Text("알림 \(group.notices.count - Self.lineLimit)개 더 보기").scaledFont(11).foregroundStyle(.secondary) }
                 }
             }
             .padding(4)
         }
+        // What was read steps back softly.
+        .animation(Motion.fade(), value: unread.count)
         .overlay { if isOpen { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 2) } }
         .accessibilityElement(children: .contain).accessibilityAddTraits(isOpen ? .isSelected : [])
     }
@@ -305,14 +310,11 @@ private struct WorkLine: View {
 struct CardButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: Label
-    @State private var isOver = false
 
     var body: some View {
-        Button(action: action) {
-            label.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6).padding(.vertical, 5)
-                .background(.primary.opacity(isOver ? 0.07 : 0), in: .rect(cornerRadius: 6)).contentShape(.rect)
-        }
-        .buttonStyle(.plain).onHover { isOver = $0 }
+        Button(action: action) { label.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6).padding(.vertical, 5) }
+            // As wide as the card, it would shake that if it shrank.
+            .buttonStyle(PressStyle(fill: AnyShapeStyle(.primary.opacity(0.07)), scale: 1))
     }
 }
 

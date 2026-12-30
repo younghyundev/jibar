@@ -41,6 +41,15 @@ import Testing
         #expect(model.open?.assignees.count == 3 && model.open?.error == nil)
     }
 
+    @Test func namesGoWithTheLastOfTheIssues() async throws {
+        transport.on(path, #"{"issues":[{"key":"AB-2","fields":{"assignee":null}}]}"#)
+        await open(#""subtasks":[{"key":"AB-2"}]"#)
+        #expect(await waitUntil { model.open?.assignees.count == 1 })
+        transport.on("/rest/api/3/issue/AB-1", #"{"key":"AB-1","fields":{"summary":"요약"}}"#)
+        model.reloadIssue()
+        #expect(await waitUntil { model.open?.isLoading == false && model.open?.assignees.isEmpty == true })
+    }
+
     @Test func waitsWhenJiraAsksForIt() async throws {
         transport.on(path, 429, "{}")
         await open(related)

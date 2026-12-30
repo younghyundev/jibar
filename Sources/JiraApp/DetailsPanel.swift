@@ -21,7 +21,7 @@ struct DetailsPanel: View {
                 StatusMenu(issue: issue, isSaving: model.saving(issue.key) != nil, save: save)
                 DetailCard { people }
                 DetailCard { plan.padding(12) }
-                VStack(alignment: .leading, spacing: 12) { lists; parent; facts }.padding(.horizontal, 4).padding(.top, 6)
+                VStack(alignment: .leading, spacing: 12) { lists; facts }.padding(.horizontal, 4).padding(.top, 6)
             }
             .disabled(model.saving(issue.key) != nil)
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -136,17 +136,6 @@ struct DetailsPanel: View {
                 if names.isEmpty { DetailValue(text: nil, canEdit: false) } else { Flow { ForEach(names, id: \.self) { Tag(text: $0) } } }
             }
             .spoken(name, names.isEmpty ? nil : names.joined(separator: ", "))
-        }
-    }
-
-    @ViewBuilder private var parent: some View {
-        if let parent = details.parent {
-            block(localized("상위 항목")) {
-                Button { model.openIssue(IssueLink(key: parent.key)) } label: {
-                    Text(parent.summary.isEmpty ? parent.key : parent.summary).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Color(nsColor: .linkColor)).contentShape(.rect)
-                }
-                .buttonStyle(.plain).scaledFont(12).pointerStyle(.link).help("\(parent.key) \(parent.summary)").accessibilityLabel("상위 항목 \(parent.key) \(parent.summary)")
-            }
         }
     }
 

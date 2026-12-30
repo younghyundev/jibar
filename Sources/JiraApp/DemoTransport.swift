@@ -34,7 +34,7 @@ struct DemoTransport: Transport {
             "subtasks": Self.below(url.lastPathComponent), "issuelinks": Self.links(url.lastPathComponent), "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
             "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": Self.issue(url.lastPathComponent).due as Any, "labels": ["web"],
             "customfield_1": JiraDay.text(.now.addingTimeInterval(-3 * 86400)), "customfield_2": [["name": "스프린트 12", "state": "active"]],
-            "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : ["key": "DEMO-2", "fields": ["summary": "상담 첨부 개선"]] as Any,
+            "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : Self.short("DEMO-2") as Any,
             "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
             "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))],
             "editmeta": ["fields": ["assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]],

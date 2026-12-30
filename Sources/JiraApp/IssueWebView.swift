@@ -45,7 +45,7 @@ struct IssueWebView: NSViewRepresentable {
         guard coordinator.shown != page else { return coordinator.showLate(in: view) }
         coordinator.shown = page
         coordinator.recovery = PageRecovery()
-        coordinator.load(in: view)
+        coordinator.show(in: view)
     }
 
     @MainActor
@@ -60,7 +60,26 @@ struct IssueWebView: NSViewRepresentable {
         private var shownReactors: [String: [Reactor]]?
         private var shownChildren: String?
         private var shownAssignees: [String: Assigned]?
+        /// The comment the page last went to.
+        private var reached: String?
         private var images: [ObjectIdentifier: Task<Void, Never>] = [:]
+
+        /// A page that is there and filled becomes the new one in place, so that nothing flashes and what is read stays.
+        func show(in webView: WKWebView) {
+            guard let shown, let parent, shownReactors != nil else { return load(in: webView) }
+            let page = current, goes = parent.focus != reached && has(parent.focus)
+            let arguments: [String: Any] = ["html": shown.html, "bodies": shown.bodies, "focus": parent.focus ?? NSNull(), "goes": goes, "isLate": !parent.children.isEmpty]
+            if goes { reached = parent.focus }
+            if parent.children.isEmpty { shownChildren = "" }
+            webView.callAsyncJavaScript(IssuePage.updateScript, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in
+                guard let self, page === current else { return }
+                if case .failure = result { return load(in: webView) }
+                self.parent?.finder.pageChanged()
+                showLate(in: webView)
+            }
+        }
+
+        private func has(_ comment: String?) -> Bool { comment.map { shown?.has(comment: $0) == true } ?? false }
 
         func load(in webView: WKWebView) {
             guard let shown, let parent else { return }
@@ -129,6 +148,7 @@ struct IssueWebView: NSViewRepresentable {
                 cover?.hide()
                 parent.finder.pageChanged()
                 shownReactors = [:]; shownChildren = ""; shownAssignees = [:]
+                if has(parent.focus) { reached = parent.focus }
                 showLate(in: webView)
             }
         }

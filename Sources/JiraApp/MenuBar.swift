@@ -67,6 +67,12 @@ final class MenuWindow: NSPanel {
     /// Down to the end of the screen.
     private var room: CGFloat = 0
     private var closing: Date?
+    /// Until its rows are drawn, its height is a guess that is put right at once.
+    private var opening = Date.distantPast
+    /// Counts the resizes: a later one replaces one that waits.
+    private var turn = 0
+    /// Where it belongs, and how many movements are under way. One goes on over a later plain change, so the last puts it right.
+    private var place = NSRect.zero, movements = 0
 
     init(session: Session, closed: @escaping () -> Void) {
         self.session = session; self.closed = closed
@@ -86,18 +92,40 @@ final class MenuWindow: NSPanel {
         top = NSPoint(x: max(area.minX + Self.gap, min(button.minX, area.maxX - Self.width - Self.gap)), y: button.minY - Self.gap)
         room = top.y - area.minY - Self.gap
         // New each time: it looks at the work when it appears.
-        let content = NSHostingView(rootView: MenuPanel(session: session, room: room, close: { [weak self] in self?.close() }, resized: { [weak self] in self?.resize(to: $0) }).frame(width: Self.width))
+        let content = NSHostingView(rootView: MenuPanel(session: session, room: room, close: { [weak self] in self?.close() }, resized: { [weak self] in self?.resize(to: $0, withRows: $1) }).frame(width: Self.width))
         let height = content.fittingSize.height
         content.sizingOptions = []
         contentView = content
+        opening = .now
         resize(to: height)
         makeKeyAndOrderFront(nil)
     }
 
-    private func resize(to wanted: CGFloat) {
-        let height = min(wanted, room)
-        setFrame(NSRect(x: top.x, y: top.y - height, width: Self.width, height: height), display: true)
-        invalidateShadow()
+    private func resize(to wanted: CGFloat, withRows: Bool = false) {
+        turn += 1
+        let height = min(wanted, room), turn = turn
+        place = NSRect(x: top.x, y: top.y - height, width: Self.width, height: height)
+        guard isVisible, !Motion.isReduced, Date.now.timeIntervalSince(opening) > 0.4 else {
+            setFrame(place, display: true)
+            return invalidateShadow()
+        }
+        // Together with the rows, see `Motion.rows`.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (withRows ? 0.1 : 0)) { [weak self] in
+            guard let self, turn == self.turn, isVisible else { return }
+            movements += 1
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = withRows ? 0.22 : 0.25
+                context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                animator().setFrame(place, display: true)
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.movements -= 1
+                    if self.movements == 0, self.frame != self.place { self.setFrame(self.place, display: true) }
+                    self.invalidateShadow()
+                }
+            }
+        }
     }
 
     override func close() {

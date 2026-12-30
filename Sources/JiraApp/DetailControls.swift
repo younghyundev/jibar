@@ -49,7 +49,7 @@ struct ControlStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(tint.opacity(isEnabled && (isOver || configuration.isPressed) ? rest + 0.07 : rest), in: .rect(cornerRadius: radius))
-            .contentShape(.rect(cornerRadius: radius)).onHover { isOver = $0 }
+            .contentShape(.rect(cornerRadius: radius)).presses(configuration.isPressed, isOver: isOver).onHover { isOver = $0 }
     }
 }
 

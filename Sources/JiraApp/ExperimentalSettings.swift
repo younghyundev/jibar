@@ -53,6 +53,6 @@ struct ExperimentalSettings: View {
 
     private func note(_ icon: String, _ text: LocalizedStringKey) -> some View {
         Label { Text(text) } icon: { Image(systemName: icon).foregroundStyle(.tint) }
-            .font(.callout).foregroundStyle(hasActions ? .primary : .secondary)
+            .font(.callout).foregroundStyle(hasActions ? .primary : .secondary).animation(Motion.fade(), value: hasActions)
     }
 }

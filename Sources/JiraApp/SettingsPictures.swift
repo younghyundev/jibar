@@ -8,6 +8,7 @@ struct Tiles<Choice: Hashable, Picture: View>: View {
     let title: (Choice) -> String
     @Binding var chosen: Choice
     @ViewBuilder let picture: (Choice) -> Picture
+    @Namespace private var space
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -18,17 +19,25 @@ struct Tiles<Choice: Hashable, Picture: View>: View {
                         picture(choice)
                             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.12)) }
                             .padding(4)
-                            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2.5) }
+                            .matchedGeometryEffect(id: choice, in: space)
                         Text(title(choice)).fontWeight(isChosen ? .semibold : .regular)
                     }
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain).frame(maxWidth: .infinity)
+                .buttonStyle(ChoiceStyle()).frame(maxWidth: .infinity)
             }
         }
+        // One ring for all of them, so that it slides to the next.
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 2.5).matchedGeometryEffect(id: chosen, in: space, isSource: false).allowsHitTesting(false) }
+        .animation(Motion.move(), value: chosen)
         .padding(.vertical, 6)
         .accessibilityRepresentation { ChoiceList(name: name, choices: choices, title: title, chosen: $chosen) }
     }
+}
+
+/// Gives way a little while it is pressed.
+private struct ChoiceStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.presses(configuration.isPressed, isOver: false) }
 }
 
 /// The same choices in words.
@@ -114,6 +123,7 @@ struct MarkPicture: View {
 /// The styles of banners below each other, each as it will look.
 struct BannerStyles: View {
     @Binding var chosen: BannerStyle
+    @Namespace private var space
 
     var body: some View {
         VStack(spacing: 6) {
@@ -121,7 +131,7 @@ struct BannerStyles: View {
                 let isChosen = style == chosen
                 Button { chosen = style } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: isChosen ? "circle.inset.filled" : "circle").font(.system(size: 14))
+                        Image(systemName: isChosen ? "circle.inset.filled" : "circle").contentTransition(.symbolEffect(.replace)).font(.system(size: 14))
                             .foregroundStyle(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(style.name).fontWeight(isChosen ? .semibold : .regular)
@@ -131,12 +141,13 @@ struct BannerStyles: View {
                         BannerPicture(text: style.text(for: Self.sample))
                     }
                     .padding(8)
-                    .background(isChosen ? AnyShapeStyle(.tint.opacity(0.1)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 8))
-                    .contentShape(.rect)
+                    .matchedGeometryEffect(id: style, in: space).contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ChoiceStyle())
             }
         }
+        .background { RoundedRectangle(cornerRadius: 8).fill(.tint.opacity(0.1)).matchedGeometryEffect(id: chosen, in: space, isSource: false) }
+        .animation(Motion.move(), value: chosen)
         .accessibilityRepresentation { ChoiceList(name: localized("배너 형식"), choices: BannerStyle.allCases, title: { "\($0.name), \($0.note)" }, chosen: $chosen) }
     }
 

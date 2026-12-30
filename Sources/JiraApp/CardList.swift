@@ -39,9 +39,10 @@ struct NoticeList: View {
             if let group = groups.first(where: { $0.id == id }) { model.select(group) }
         } content: {
             ForEach(groups) { group in
-                NoticeCard(model: model, group: group, isOpen: group.id == current?.id, marksUnread: true) { model.select(group) } open: { model.select($0.id) }.id(group.id)
+                NoticeCard(model: model, group: group, isOpen: group.id == current?.id, marksUnread: true) { model.select(group) } open: { model.select($0.id) }.id(group.id).transition(Motion.row)
             }
         }
+        .animation(Motion.rows, value: model.notices.map(\.id))
         .task(id: model.lastLook) { await model.lookUpIssues(groups) }
         .overlay {
             if model.notices.isEmpty, model.listError == nil { Text(model.hasLooked ? "알림이 없습니다" : "알림을 불러오는 중…").foregroundStyle(.secondary) }

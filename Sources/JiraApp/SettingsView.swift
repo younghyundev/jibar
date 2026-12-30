@@ -35,7 +35,7 @@ struct SettingsView: View {
 }
 
 extension View {
-    func settingsPane() -> some View { formStyle(.grouped).frame(width: 480).fixedSize(horizontal: false, vertical: true) }
+    func settingsPane() -> some View { formStyle(.grouped).toggleStyle(SwitchStyle()).frame(width: 480).fixedSize(horizontal: false, vertical: true) }
 }
 
 struct GeneralSettings: View {
@@ -121,7 +121,7 @@ struct AlertSettings: View {
             .disabled(!wantsBanners)
         }
         // Taller than some screens; it scrolls instead.
-        .formStyle(.grouped).frame(width: 480, height: 620)
+        .formStyle(.grouped).toggleStyle(SwitchStyle()).frame(width: 480, height: 620)
         .task { await session.checkAlerts() }
     }
 

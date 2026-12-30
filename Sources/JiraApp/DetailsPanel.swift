@@ -50,7 +50,8 @@ struct DetailsPanel: View {
                 DetailValue(text: person?.name, missing: canEdit ? localized("\(name.lowercased()) 지정") : localized("없음"), person: person, isPerson: true, canEdit: canEdit)
             } content: { picker($0) }
         }
-        .padding(.leading, 12).padding(.trailing, canEdit ? 8 : 12).padding(.vertical, 7)
+        .padding(.leading, 12).padding(.trailing, canEdit ? 8 : 12).padding(.vertical, 7).contentShape(.rect)
+        .contextMenu { if let person { Button("프로필 보기") { model.showProfile(of: person.id) } } }
     }
 
     private var plan: some View {

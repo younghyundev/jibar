@@ -215,7 +215,7 @@ extension Details {
         }
     }
 
-    private static func hit(_ item: Object) -> Hit? {
+    static func hit(_ item: [String: Any]) -> Hit? {
         guard let key = item["key"] as? String else { return nil }
         let fields = item["fields"] as? Object ?? [:], status = fields["status"] as? Object
         return Hit(key: key, summary: fields["summary"] as? String ?? "", type: nil, status: status?["name"] as? String ?? "",

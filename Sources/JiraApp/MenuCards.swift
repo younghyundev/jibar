@@ -259,7 +259,7 @@ struct FamilyCard: View {
 }
 
 /// A status in the colors it has in an issue's text.
-private struct StatusTag: View {
+struct StatusTag: View {
     let name: String
     let category: String?
 
@@ -316,10 +316,6 @@ struct CardButton<Label: View>: View {
             // As wide as the card, it would shake that if it shrank.
             .buttonStyle(PressStyle(fill: AnyShapeStyle(.primary.opacity(0.07)), scale: 1))
     }
-}
-
-extension Deadline {
-    var text: String { daysLeft == 0 ? localized("오늘까지") : daysLeft > 0 ? localized("\(daysLeft)일 남음") : localized("\(-daysLeft)일 지남") }
 }
 
 /// Within the hour as minutes, then as the time of today, then as the day.

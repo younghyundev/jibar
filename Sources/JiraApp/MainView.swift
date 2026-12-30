@@ -195,7 +195,7 @@ struct DetailView: View {
         .navigationTitle(model.open.map { $0.issue?.summary ?? $0.link.key } ?? "Jibar")
         .navigationSubtitle(model.open?.issue.map { "\($0.key) · \($0.status)" } ?? "")
         .onChange(of: model.open?.link) { showsInstead = false; doomed = nil; session.finder.hide() }
-        .onChange(of: session.finder.requests) { showsInstead = false }
+        .onChange(of: session.finder.requests) { showText() }
         .onChange(of: session.detailsRequests) { if model.open?.issue != nil { toggleDetails() } }
         .confirmationDialog("이 댓글을 지울까요?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }), presenting: doomed) { id in
             Button("댓글 지우기", role: .destructive) { Task { await model.deleteComment(id) } }
@@ -214,21 +214,37 @@ struct DetailView: View {
                         CopyLinkButton(session: session).id(url)
                         Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.help("브라우저에서 열기 (⇧⌘O)")
                         Button("세부정보", systemImage: "sidebar.right", action: toggleDetails)
-                            .help((isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기 (⌥⌘I)" : "세부정보 보기 (⌥⌘I)").disabled(open.issue == nil)
+                            .help(model.profile == nil && (isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기 (⌥⌘I)" : "세부정보 보기 (⌥⌘I)").disabled(open.issue == nil)
                     }
                 }
             }
     }
 
-    private func toggleDetails() { if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() } }
+    private func toggleDetails() {
+        // A person stands where they belong.
+        if model.profile != nil { model.closeProfile(); if isNarrow { showsInstead = true } else { showsDetails = true }; return }
+        if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() }
+    }
+
+    /// In a narrow window the text has given its place.
+    private func showText() { if isNarrow { showsInstead = false; model.closeProfile() } }
 
     private var columns: some View {
         HStack(spacing: 0) {
             // Without the room for both, the details take the place of the text while they are asked for.
-            if !(isNarrow && showsInstead && model.open?.issue != nil) { content.frame(maxWidth: .infinity, maxHeight: .infinity) }
-            if isNarrow ? showsInstead : showsDetails, let issue = model.open?.issue, let account = model.client?.account {
+            let showsPanel = model.profile != nil || (isNarrow ? showsInstead : showsDetails)
+            if !(isNarrow && showsPanel && model.open?.issue != nil) { content.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if showsPanel, let issue = model.open?.issue, let account = model.client?.account {
                 if !isNarrow { Divider() }
-                DetailsPanel(model: model, issue: issue, account: account).id(issue.key).frame(maxWidth: isNarrow ? .infinity : panelWidth)
+                ZStack {
+                    if let profile = model.profile {
+                        ProfilePanel(model: model, profile: profile, issue: issue, comments: model.open?.comments, read: { model.read($0); showText() }, close: model.closeProfile, escape: { if session.finder.isShown, !isNarrow { session.finder.hide() } else { model.closeProfile() } })
+                            .id(profile.person.id).transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 8)), removal: .identity))
+                    } else {
+                        DetailsPanel(model: model, issue: issue, account: account).id(issue.key).transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: -8)), removal: .identity))
+                    }
+                }
+                .animation(Motion.move(), value: model.profile?.person.id).frame(maxWidth: isNarrow ? .infinity : panelWidth)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -244,7 +260,7 @@ struct DetailView: View {
                     let children = open.children ?? [], isLate = issue.details.hasChildrenElsewhere
                     IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site),
                                  focus: open.focus, reactors: open.reactors,
-                                 children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
+                                 children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, visits: model.visits, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
                                  menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
                         switch action {
                         case .reply(let id): model.startReply(to: id)
@@ -252,9 +268,10 @@ struct DetailView: View {
                         case .edit(let id): model.startEdit(of: id)
                         case .delete(let id): if model.canDelete(id) { doomed = id }
                         case .showOnWeb: openInBrowser(client.site.issueURL(issue.key))
+                        case .person(let id): model.showProfile(of: id)
                         case .menu, .showAll: break
                         }
-                    }
+                    } preview: { await model.preview(of: $0) }
                     .id(issue.key)
                     Divider()
                     Composer(model: model, key: open.link.key).id("\(open.link.key) \(model.editedComment(open.link.key) ?? "")")

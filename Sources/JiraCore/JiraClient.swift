@@ -223,6 +223,12 @@ public struct JiraClient: Sendable {
         try await hits("assignee = currentUser() AND statusCategory = 4 ORDER BY updated DESC", limit: limit)
     }
 
+    /// What someone else has to do and hasn't done, lately changed ones first.
+    public func work(of account: String) async throws -> [Hit] {
+        guard Colleague.isAccount(account) else { return [] }
+        return try await hits("assignee = \"\(account)\" AND statusCategory != Done ORDER BY updated DESC", limit: Self.workLimit)
+    }
+
     /// The issues right below this one, first those made first.
     public func children(of key: String) async throws -> [Hit] {
         guard let key = IssueQuery.key(key) else { return [] }
@@ -250,6 +256,13 @@ public struct JiraClient: Sendable {
         }
     }
 
+    /// Nil for an answer without an issue.
+    func preview(_ key: String) async throws -> IssuePreview? {
+        guard let key = IssueQuery.key(key) else { return nil }
+        let data = try await send(request("rest/api/3/issue/\(key)", query: ["fields": "summary,status,assignee,duedate,parent,description"]))
+        return Self.object(data).flatMap(IssuePreview.init)
+    }
+
     public func issue(_ key: String) async throws -> Issue {
         let data = try await send(request("rest/api/3/issue/\(key)", query: [
             // The start date and sprint are custom fields, whose IDs differ between sites.
@@ -261,7 +274,8 @@ public struct JiraClient: Sendable {
                      reporter: reply.fields.reporter?.displayName, updated: JiraDate.parse(reply.fields.updated),
                      description: .make(document: (object["fields"] as? [String: Any])?["description"],
                                         rendered: reply.renderedFields?.description, site: site, inSections: true),
-                     details: Details(issue: object), id: object["id"] as? String)
+                     details: Details(issue: object), id: object["id"] as? String,
+                     mentions: (object["fields"] as? [String: Any])?["description"].map { ADF.mentions($0) } ?? [:])
     }
 
     /// Who reacted to which of these comments of one issue. Atlassian is still trying this query out, so it may go away.
@@ -305,7 +319,8 @@ public struct JiraClient: Sendable {
                     edited: item.updated != nil && item.updated != item.created,
                     body: .make(document: object["body"], rendered: item.renderedBody, site: site),
                     parentID: Self.parentID(object), authorID: (object["author"] as? [String: Any])?["accountId"] as? String,
-                    updated: item.updated, draft: CommentDraft(document: object["body"]))
+                    updated: item.updated, draft: CommentDraft(document: object["body"]),
+                    excerpt: object["body"].flatMap { ADF.line($0) } ?? HTML.line(item.renderedBody ?? ""), mentions: object["body"].map { ADF.mentions($0) } ?? [:])
         }
         return CommentPage(comments: comments.reversed(), total: reply.total)
     }
@@ -397,6 +412,21 @@ public struct JiraClient: Sendable {
             throw JiraError.api(localized("이 항목을 바꿀 권한이 없습니다."))
         }
     }
+
+    /// Those of the accounts that there are.
+    public func colleagues(_ accounts: [String]) async throws -> [Colleague] {
+        let accounts = accounts.filter(Colleague.isAccount)
+        var found: [Colleague] = []
+        for start in stride(from: 0, to: accounts.count, by: Self.colleagueLimit) {
+            var request = request("rest/api/3/user/bulk", query: ["maxResults": "\(Self.colleagueLimit)"])
+            request.url?.append(queryItems: accounts[start...].prefix(Self.colleagueLimit).map { URLQueryItem(name: "accountId", value: $0) })
+            let reply = Self.object(try await send(request))
+            found += (reply?["values"] as? [Any] ?? []).compactMap(Details.person).map(Colleague.init)
+        }
+        return found
+    }
+
+    private static let colleagueLimit = 50
 
     /// People whose name matches; for the assignee only those the issue can be given to.
     public func people(_ name: String, assignableTo key: String?) async throws -> [Choice] {

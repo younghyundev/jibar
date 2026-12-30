@@ -39,11 +39,27 @@ function startCopy() {
   onLanguage(() => { clearTimeout(timer); say(word('copy'), 'copy', false) })
 }
 
+/** The card of a ticket: under a pointer, or for a press. */
+function startPreview() {
+  const row = document.getElementById('peek-row'), box = row.parentElement
+  let timer
+  const show = (isOn) => { clearTimeout(timer); box.classList.toggle('on', isOn); row.setAttribute('aria-expanded', String(isOn)) }
+  const later = (isOn, wait) => { clearTimeout(timer); timer = setTimeout(() => show(isOn), wait) }
+  for (const spot of [row, document.getElementById('peek-card')]) {
+    spot.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') later(true, 250) })
+    spot.addEventListener('pointerleave', (event) => { if (event.pointerType === 'mouse') later(false, 250) })
+  }
+  row.addEventListener('click', () => show(!box.classList.contains('on')))
+  box.addEventListener('keydown', (event) => { if (event.key === 'Escape') show(false) })
+  row.addEventListener('blur', () => show(false))
+}
+
 drawIcons()
 startLanguage(document.getElementById('language'))
 startTour()
 startPlay()
 startCopy()
+startPreview()
 // Whatever shows this page may have set a theme of its own: "auto" goes back to that.
 const root = document.documentElement, given = root.dataset.theme
 choices([...document.querySelectorAll('button[data-theme]')], 'theme', 'auto', (theme) => {

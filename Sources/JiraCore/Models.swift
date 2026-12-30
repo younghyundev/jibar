@@ -59,6 +59,8 @@ public struct Issue: Equatable, Sendable {
     public var details = Details()
     /// The number behind the key.
     var id: String?
+    /// Whom its description mentions: names by account.
+    var mentions: [String: String] = [:]
 }
 
 /// Someone who reacted to a comment. With which emoji, Jira doesn't tell an API token.
@@ -81,6 +83,10 @@ public struct Comment: Equatable, Sendable, Identifiable {
     var updated: String?
     /// For changing it here; nil when that would lose something.
     public var draft: CommentDraft?
+    /// Its text in one line; nil when it has none.
+    public var excerpt: String?
+    /// Whom it mentions: names by account.
+    var mentions: [String: String] = [:]
 }
 
 /// An issue found by typing.

@@ -20,6 +20,10 @@ Comments and replies appear in bubbles, with your own comments in blue.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/en/comments-dark.png"><img src="assets/en/comments-light.png" alt="Comments and replies in bubbles" width="620"></picture>
 
+Hover over a linked issue to preview the ticket and open a teammate’s profile.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/en/profile-dark.png"><img src="assets/en/profile-light.png" alt="Main window showing a linked issue preview card and a teammate’s profile on the right" width="820"></picture>
+
 The menu bar window groups unread notifications into cards by ticket and has Notifications and My Work tabs.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/en/menu-dark.png"><img src="assets/en/menu-light.png" alt="Menu bar window with notification cards grouped by ticket and two tabs" width="406"></picture>
@@ -80,13 +84,19 @@ You may see a prompt to allow keychain access when you first open the app. Allow
 
 ## Usage
 
+### Search bar
+
 Press `⌃⌘J` to open the search bar in the center of the screen, even while using another app. Use the arrow keys to select a ticket and press Return to open it in the app window. Press esc to clear the text, then press it again to close the search bar. To change the shortcut, press the shortcut button in settings and then press the keys you want to use. You can also remove the shortcut or restore the default. You cannot choose keys used for typing, keys likely to conflict with other apps (such as ⌘C), or keys used by macOS.
 
 When the search bar is empty, it shows recently viewed tickets. Ticket numbers and titles are stored in the app's settings on this Mac and remain after you restart the app. They do not appear when you sign in with another account.
 
 When you open the search bar, up to three tickets you are working on appear at the top. Without choosing a folder, you see tickets assigned to you with an in-progress status in Jira under **My tickets in progress**. If you choose a folder containing Git repositories in the Search Bar tab in settings, tickets from **Branches in progress** appear instead. If none are found, **My tickets in progress** appears. The app looks for ticket numbers in branch names such as `feature/ABC-123-login`, then in commit messages made on this Mac on that branch in the last 30 days if the name has none. It ignores merges and pulls and uses project keys from the Jira site you are signed in to. The app reads repositories up to three levels below the selected folder and their worktrees, showing branches committed to or switched to in the last 30 days, most recent first. It only reads files and sends neither branch names nor commit messages, asking Jira only for the ticket numbers it finds. The search bar shows up to eight current and recently viewed tickets combined.
 
+### Menu bar window
+
 Click the dinosaur in the menu bar to view unread notifications grouped into cards by ticket. Click the ticket title at the top of a card to open the ticket in the app window and mark all notifications on the card as read. Click a notification line to mark only that notification as read. You can also click **Open Jibar** to open the app window. Closing the window leaves the app in the menu bar. To quit, choose **Quit Jibar** from the ⋯ menu.
+
+### Notifications and My Work
 
 The left sidebar and menu bar window have Notifications and My Work tabs. Notifications are grouped into cards by ticket. My Work shows up to 100 of the most recently updated, unfinished tickets assigned to you, grouped into cards by parent. Each card header shows the parent title, number, and status, even when the parent is not assigned to you. Click the header to open the parent. Tickets without a parent are grouped in the **No parent** card. Within each card, tickets are grouped by status, with the status name shown as a colored tag alongside the count in each group header. If a ticket has a due date, its row also shows the days remaining or overdue. Use the **By parent** menu above the list to switch to **By status**. The main window and the menu bar window share the same selection. Select an item to open it in the app window. When you have no unread notifications but have tickets in progress, the menu bar window shows a link to them.
 
@@ -96,17 +106,33 @@ Read notifications appear dimmed. The Dock icon also shows the number of unread 
 
 In the Notifications tab or menu bar window, click **Mark All as Read** and confirm to mark notifications received up to that point as read in Jira too. In the main window, the refresh button next to the Notifications and My Work tabs reloads both the list and the open ticket, and `⌘R` does the same. In the menu bar window, it reloads only the list.
 
+### Tickets and descriptions
+
 Select a notification in the main window to open its ticket and comments. You can open the ticket in a browser or mark the notification as read from its context menu. Enter a comment and click **Send**. The text moves up from the input field into its comment bubble. If a message says the app could not confirm whether the comment was saved, refresh to check before sending it again.
 
-Profile pictures appear next to names in notifications, comments, assignee and reporter fields, and people selection lists. If no picture is available, the first letter of the name appears. Pictures are fetched from public Atlassian and Gravatar URLs without an API token.
+If the ticket has a parent, its title, number, and status appear above the ticket title, with a line connecting the titles. Click it to open the parent. **Child Items** appear separately below the ticket title and above linked issues. The header shows completed and total counts and a progress bar. Up to five child items are shown; click **Show More** to see the rest. Completed items appear last. When an epic has 100 or more child items, only the first 100 created are shown and the completed count does not appear. Linked issues are grouped by relationship. They show the title and status, and the issue number when the window is wide enough. Each row in both lists shows the assignee's photo and name, or **Unassigned** if there is no assignee. In a narrow window, only the photo appears; hover over it to see the name. Assignees may appear shortly after the list. When there are many linked issues, five are shown; click **Show More** to see the rest. Completed issues appear last within each group. Click an item to open it. You cannot create or link issues here.
+
+Hover briefly over a ticket link in the body or comments, a parent, a child item, or a linked issue to show a card. The card shows the parent, title, status, number, assignee, days remaining until the due date, and the beginning of the body. Missing fields do not appear, and **Unassigned** appears if there is no assignee. Move the pointer onto the card and use the buttons at the top right to open the ticket or copy its link. Cards do not appear for tickets you do not have permission to view or tickets on another site.
+
+You cannot edit the ticket body in the app. Click **Edit description on the web** below it to open a browser.
+
+The app reads the original Jira document and displays the ticket body similarly to the web view. If it contains elements the app cannot render, the app displays the HTML provided by Jira. It does not display profile pictures in mentions or titles of external links. Images from other sites are shown as links instead of being loaded. The ticket body is displayed in separate boxes by heading. The body in Jira remains unchanged.
+
+### Details and teammate profiles
 
 In the ticket details on the right, you can change the status, assignee, reporter, priority, start date, due date, components, fix versions, and labels. Values shown as gray buttons can be changed. Use the + button to add or remove components, labels, and fix versions. Selections are saved to Jira immediately. Dates require you to click **Save**. You cannot change fields without permission. Details show days remaining until the due date and a progress bar from the start date to the due date. Completed tickets do not show days remaining. In a narrow window, use the details button in the toolbar to switch between the ticket body and details. Status transitions that require additional input must be completed in a browser.
 
-If the ticket has a parent, its title, number, and status appear above the ticket title, with a line connecting the titles. Click it to open the parent. **Child Items** appear separately below the ticket title and above linked issues. The header shows completed and total counts and a progress bar. Up to five child items are shown; click **Show More** to see the rest. Completed items appear last. When an epic has 100 or more child items, only the first 100 created are shown and the completed count does not appear. Linked issues are grouped by relationship. They show the title and status, and the issue number when the window is wide enough. Each row in both lists shows the assignee's photo and name, or **Unassigned** if there is no assignee. In a narrow window, only the photo appears; hover over it to see the name. Assignees may appear shortly after the list. When there are many linked issues, five are shown; click **Show More** to see the rest. Completed issues appear last within each group. Click an item to open it. You cannot create or link issues here.
+Hover briefly over a name or profile picture in a comment, or an @mention in the ticket body or a comment, to see a small card with the person’s photo and name. Click it to open the profile in place of the details on the right. For an assignee or reporter in the details, choose **View Profile** from the context menu. The profile shows a large photo and name. **In This Ticket** shows whether the person is the assignee or reporter and their recent comments on the ticket. Up to three recent comments are shown; click **Show More** to expand the list. Click a comment to go to it in the ticket body. **Other Tickets** shows the person’s incomplete assigned tickets. At first, it shows only counts by status and the number overdue. Click it to expand the tickets in order of urgency. It shows up to 100 recently changed tickets that you have permission to view. Click a ticket to open it. Click the close button or press Esc to return to the details. The profile also closes when you open another ticket. In a narrow window, the profile appears in place of the ticket body. Click **View Profile on the Web** to open the profile in a browser.
+
+Profile pictures appear next to names in notifications, comments, assignee and reporter fields, and people selection lists. If no picture is available, the first letter of the name appears. Pictures are fetched from public Atlassian and Gravatar URLs without an API token.
+
+### Comments
 
 Comments appear in bubbles, with your own comments in blue. A date separator appears when the date changes. Replies appear indented below the original comment. Hover over a comment and click **Reply** next to the name to reply. If Jira does not accept it as a reply, it is posted as a new comment and the app notifies you. To mention someone in a comment, type @ followed by their name and select them from the list. An @name not selected from the list is plain text. A name inserted as a mention appears in the accent color in the text field. Editing the name turns it into plain text.
 
 Hover over a comment to show the ⋯ button next to the name. The ⋯ menu on your own comments contains **Edit** and **Delete…**. You can edit comments in the app if they contain only text, line breaks, links, and mentions. If a comment has formatting that would be lost when edited in the app, such as tables, images, or bold text, **Edit on the Web** appears instead. If the comment has changed elsewhere in the meantime, the app does not save it and notifies you. Deletion requires confirmation and cannot be undone.
+
+### Search and navigation
 
 Use the search field at the top left to search by ticket number or words in the title. Enter the full ticket key or just the number. Words must match from the beginning. You can also paste a ticket link. Press Return to go directly to the ticket.
 
@@ -114,9 +140,7 @@ Right-click a ticket in the list to use **Copy Link** or **Open in Browser**.
 
 Use the back and forward buttons in the toolbar or `⌘[` and `⌘]` to navigate through previously viewed tickets.
 
-You cannot edit the ticket body in the app. Click **Edit description on the web** below it to open a browser.
-
-The app reads the original Jira document and displays the ticket body similarly to the web view. If it contains elements the app cannot render, the app displays the HTML provided by Jira. It does not display profile pictures in mentions or titles of external links. Images from other sites are shown as links instead of being loaded. The ticket body is displayed in separate boxes by heading. The body in Jira remains unchanged.
+### Text size and shortcuts
 
 Use `⌘+`, `⌘-`, and `⌘0` to adjust the size of text and the ticket body. The size persists when you reopen the app. The window can be reduced to approximately 560 x 410. When Reduce Motion is enabled in macOS, the app does not show animations.
 
@@ -132,7 +156,11 @@ Use `⌘+`, `⌘-`, and `⌘0` to adjust the size of text and the ticket body. T
 - `⌘↩`: Send a comment
 - `⇧⌘C`: Copy the link to the open ticket. The link button in the toolbar does the same thing.
 
+### Settings
+
 Open settings with `⌘,` or the gear in the menu bar window. In the General tab, choose **Match System** (the default), **한국어** (Korean), or **English** under **Language**, then restart the app to apply the change. You can also change the app language in macOS System Settings. Ticket content, notification text sent by Jira, and status names are not translated. Settings has General, Appearance, Notifications, Search Bar, and Experimental tabs. In Appearance, you can change the text size and choose the theme: System, Light, or Dark. The default is System. You can also show unread notifications in the menu bar as a number or dot, or hide the indicator. The Dock icon still shows the unread count. In the Notifications tab, you can turn banners and sounds on or off, check macOS notification permissions, and send a test notification. You can also change your sign-in information. You can set the app to launch automatically when you sign in to your Mac. This is off by default. When launched automatically, the app appears only in the menu bar, without a window.
+
+### Notification banners and refresh
 
 Under **Show banners for** in the Notifications tab, you can individually turn notifications on or off for mentions, comments, assignments, status and content changes, emoji reactions, and other events. You can also turn off notifications for tickets you only watch. Mentions still produce notifications in that case. Notifications you turn off still appear in the list. If the app cannot read the notification inbox and shows recently updated tickets instead, it cannot determine notification types and does not filter them.
 

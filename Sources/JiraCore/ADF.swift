@@ -58,7 +58,11 @@ public enum ADF {
     /// One line of a document's text, for a preview.
     public static func plainText(json: String) -> String? {
         guard let root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { return nil }
-        let text = plainText(root).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line(root)
+    }
+
+    static func line(_ document: Any) -> String? {
+        let text = plainText(document).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return text.isEmpty ? nil : text
     }
 
@@ -68,10 +72,16 @@ public enum ADF {
         return mentioned(root)
     }
 
-    private static func mentioned(_ value: Any, depth: Int = 0) -> Set<String> {
-        guard depth < 24, let node = value as? [String: Any] else { return [] }
-        if node["type"] as? String == "mention", let id = (node["attrs"] as? [String: Any])?["id"] as? String { return [id] }
-        return (node["content"] as? [Any] ?? []).reduce(into: []) { $0.formUnion(mentioned($1, depth: depth + 1)) }
+    static func mentioned(_ value: Any) -> Set<String> { Set(mentions(value).keys) }
+
+    /// The accounts a document mentions, with the names it has for them. A name may be empty.
+    static func mentions(_ value: Any, depth: Int = 0) -> [String: String] {
+        guard depth < 24, let node = value as? [String: Any] else { return [:] }
+        if node["type"] as? String == "mention", let attributes = node["attrs"] as? [String: Any], let id = attributes["id"] as? String {
+            let text = (attributes["text"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            return [id: text.hasPrefix("@") ? String(text.dropFirst()) : text]
+        }
+        return (node["content"] as? [Any] ?? []).reduce(into: [:]) { $0.merge(mentions($1, depth: depth + 1)) { $0.isEmpty ? $1 : $0 } }
     }
 
     /// Text nested deeper than people nest it is left out, so a crafted document can't exhaust the stack.

@@ -9,11 +9,13 @@ struct DemoTransport: Transport {
         let url = request.url!
         let answer: Any = switch url.lastPathComponent {
         case "search" where url.path().hasSuffix("project/search"): ["values": [["key": "DEMO"]]]
-        case "jql": ["issues": Self.issues.dropLast().map {
+        case "bulk": ["values": Self.people]
+        // Whoever isn't the one signed in has only their own.
+        case "jql": ["issues": Self.issues.dropLast().filter { issue in url.query()?.contains("assignee%20%3D%20%222%22") != true || (Self.assignee(of: issue.key) as? [String: Any])?["accountId"] as? String == "2" }.map {
             ["key": $0.key, "fields": ["summary": $0.summary, "status": $0.state, "updated": "2026-12-23T10:00:00.000+0900", "duedate": $0.due as Any,
                                        "parent": $0.parent.map(Self.short) as Any]] as [String: Any]
         }]
-        case "search" where url.path().contains("/user/"): [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], ["accountId": "3", "displayName": "최바다"]]
+        case "search" where url.path().contains("/user/"): Self.people
         case "label": ["values": ["web", "app"]]
         case "bulkfetch" where request.httpBody.map { String(decoding: $0, as: UTF8.self).contains("assignee") } == true: ["issues": Self.issues.map { ["key": $0.key, "fields": ["assignee": Self.assignee(of: $0.key)]] as [String: Any] }]
         case "bulkfetch": ["issues": Self.histories]
@@ -31,7 +33,7 @@ struct DemoTransport: Transport {
         default: ["key": url.lastPathComponent, "id": "1", "fields": [
             "summary": Self.issue(url.lastPathComponent).summary, "status": Self.issue(url.lastPathComponent).state,
             "issuetype": url.lastPathComponent == "DEMO-2" ? ["name": "에픽", "hierarchyLevel": 1] : ["name": "작업", "hierarchyLevel": 0],
-            "subtasks": Self.below(url.lastPathComponent), "issuelinks": Self.links(url.lastPathComponent), "priority": ["id": "3", "name": "Medium"], "assignee": ["accountId": "1", "displayName": "이하늘"],
+            "subtasks": Self.below(url.lastPathComponent), "issuelinks": Self.links(url.lastPathComponent), "priority": ["id": "3", "name": "Medium"], "assignee": Self.assignee(of: url.lastPathComponent),
             "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": Self.issue(url.lastPathComponent).due as Any, "labels": ["web"],
             "customfield_1": JiraDay.text(.now.addingTimeInterval(-3 * 86400)), "customfield_2": [["name": "스프린트 12", "state": "active"]],
             "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : Self.short("DEMO-2") as Any,
@@ -51,7 +53,7 @@ struct DemoTransport: Transport {
     private static let document = """
     {"type":"doc","content":[
     {"type":"heading","attrs":{"level":3},"content":[{"type":"text","text":"배경"}]},
-    {"type":"paragraph","content":[{"type":"text","text":"첨부가 없으면 "},{"type":"text","text":"undefined","marks":[{"type":"code"}]},{"type":"text","text":"가 그대로 보입니다. "},{"type":"mention","attrs":{"text":"@이하늘"}},{"type":"text","text":" "},{"type":"status","attrs":{"text":"확인 필요","color":"yellow"}}]},
+    {"type":"paragraph","content":[{"type":"text","text":"첨부가 없으면 "},{"type":"text","text":"undefined","marks":[{"type":"code"}]},{"type":"text","text":"가 그대로 보입니다. "},{"type":"mention","attrs":{"id":"1","text":"@이하늘"}},{"type":"text","text":" "},{"type":"status","attrs":{"text":"확인 필요","color":"yellow"}}]},
     {"type":"panel","attrs":{"panelType":"info"},"content":[{"type":"paragraph","content":[{"type":"text","text":"모바일 화면은 다른 이슈에서 다룹니다."}]}]},
     {"type":"heading","attrs":{"level":3},"content":[{"type":"text","text":"할 일"}]},
     {"type":"taskList","content":[{"type":"taskItem","attrs":{"state":"DONE"},"content":[{"type":"text","text":"문구 정하기"}]},{"type":"taskItem","attrs":{"state":"TODO"},"content":[{"type":"text","text":"빈 상태 화면 넣기"}]}]},
@@ -71,10 +73,11 @@ struct DemoTransport: Transport {
         return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "image/png"])!)
     }
 
+    private static var people: [[String: Any]] { [["accountId": "1", "displayName": "이하늘"], ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": avatar]], ["accountId": "3", "displayName": "최바다"]] }
     private static let avatar = "https://secure.gravatar.com/avatar/demo"
 
     private func comment(_ id: String, _ author: String, _ html: String, parent: Int? = nil) -> [String: Any] {
-        ["id": id, "parentId": parent as Any? ?? NSNull(), "author": ["accountId": author == "이하늘" ? "1" : "2", "displayName": author, "avatarUrls": author == "박가람" ? ["48x48": Self.avatar] : [:]], "created": "2026-12-24T09:0\(id):00.000+0900", "updated": "2026-12-24T09:0\(id):00.000+0900", "renderedBody": html,
+        ["id": id, "parentId": parent as Any? ?? NSNull(), "author": ["accountId": ["이하늘": "1", "박가람": "2"][author] ?? "3", "displayName": author, "avatarUrls": author == "박가람" ? ["48x48": Self.avatar] : [:]], "created": "2026-12-24T09:0\(id):00.000+0900", "updated": "2026-12-24T09:0\(id):00.000+0900", "renderedBody": html,
          "body": author == "이하늘" ? ["type": "doc", "content": [["type": "paragraph", "content": [["type": "mention", "attrs": ["id": "2", "text": "@박가람"]], ["type": "text", "text": " 네, 오늘 안에 반영하겠습니다."]]]]] as [String: Any] : NSNull() as Any]
     }
 

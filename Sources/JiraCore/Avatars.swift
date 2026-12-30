@@ -16,6 +16,12 @@ public enum AvatarURL {
     /// Gravatar sends on to WordPress's image servers for the picture of someone who has none.
     public static func mayRedirect(to url: URL) -> Bool { allowed(url) != nil || url.scheme == "https" && url.host()?.wholeMatch(of: /i[0-3]\.wp\.com/) != nil }
 
+    /// The same picture for a place where the usual one would blur. Gravatar sends a large one anyway.
+    public static func large(_ url: URL) -> URL {
+        guard url.host()?.lowercased().hasSuffix(".atl-paas.net") == true, url.lastPathComponent == "48" else { return url }
+        return url.deletingLastPathComponent().appending(path: "128")
+    }
+
     /// How the issue page names a picture, so that the app fetches it.
     static func onPage(_ url: URL) -> String? { change(url, to: scheme)?.absoluteString }
 

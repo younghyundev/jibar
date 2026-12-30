@@ -86,6 +86,12 @@ struct IssueCard: Equatable {
 }
 
 enum HTML {
+    /// The text without its tags, in one line. Nil when nothing is left.
+    static func line(_ html: String) -> String? {
+        let line = unescape(html.replacing(/<[^>]*>/, with: " ")).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.isEmpty ? nil : line
+    }
+
     static func escape(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")

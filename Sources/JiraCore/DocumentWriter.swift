@@ -68,7 +68,7 @@ struct DocumentWriter {
         // Without the name or address only Jira's HTML knows what to show.
         case "mention":
             guard attrs["text"] as? String ?? "" != "" else { throw Unsupported() }
-            return "<span class=\"mention\">\(text("text"))</span>"
+            return IssuePage.link(to: attrs["id"] as? String).map { "<a class=\"mention\" href=\"\($0)\">\(text("text"))</a>" } ?? "<span class=\"mention\">\(text("text"))</span>"
         case "emoji": return attrs["text"] is String ? text("text") : text("shortName")
         case "status": return Self.lozenge(text("text"), attrs["color"] as? String ?? "neutral")
         case "date":

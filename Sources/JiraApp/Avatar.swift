@@ -42,12 +42,15 @@ struct Avatar: View {
     @AppStorage(Zoom.key) private var zoom = 1.0
     let name: String
     let url: URL?
+    /// Stands in until the one at `url` is there, or for good.
+    var small: URL?
     var size: CGFloat = 18
     @State private var loaded: (url: URL, image: CGImage)?
 
     private var image: CGImage? {
         guard let url else { return nil }
-        return loaded?.url == url ? loaded?.image : AvatarStore.shared.known(url)?.image
+        if loaded?.url == url { return loaded?.image }
+        return (AvatarStore.shared.known(url) ?? small.flatMap(AvatarStore.shared.known))?.image
     }
 
     var body: some View {
@@ -61,8 +64,10 @@ struct Avatar: View {
         .alignmentGuide(.firstTextBaseline) { [zoom] in $0[VerticalAlignment.center] + 4 * zoom }
         .accessibilityHidden(true)
         .task(id: url) {
-            guard let url, let picture = await AvatarStore.shared.picture(url), !Task.isCancelled else { return }
-            loaded = (url, picture.image)
+            guard let url else { return }
+            var picture = await AvatarStore.shared.picture(url)
+            if picture == nil, let small, small != url { picture = await AvatarStore.shared.picture(small) }
+            if let picture, !Task.isCancelled { loaded = (url, picture.image) }
         }
     }
 }

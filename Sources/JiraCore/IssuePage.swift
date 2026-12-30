@@ -10,8 +10,12 @@ public enum IssuePage {
     /// Has a secret in it, so a link in a colleague's text can't ask for anything, such as deleting a comment.
     static let actionPrefix = "jira-app:\(UUID().uuidString.lowercased())/"
 
+    private static let personPrefix = "person/"
+    /// Where a name leads. Nil when nobody can be behind it.
+    static func link(to account: String?) -> String? { account.flatMap { Colleague.isAccount($0) ? HTML.escape(actionPrefix + personPrefix + $0) : nil } }
+
     /// What the page's own links and the menu of a comment ask for.
-    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAll(String) }
+    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAll(String), person(String) }
 
     /// What the menu of a comment offers. Only one's own can be changed. A change already begun in the app goes on there.
     public static func menu(for comment: Comment, me: String?, hasChange: Bool = false) -> [Action] {
@@ -24,6 +28,7 @@ public enum IssuePage {
         let request = url.absoluteString.dropFirst(actionPrefix.count)
         if request == "issue" { return .showOnWeb }
         if ["child-list", "link-list"].contains(request) { return .showAll(String(request)) }
+        if request.hasPrefix(personPrefix) { return Colleague.isAccount(String(request.dropFirst(personPrefix.count))) ? .person(String(request.dropFirst(personPrefix.count))) : nil }
         guard let match = request.wholeMatch(of: /([a-z]+)\/([0-9]+)/) else { return nil }
         let id = String(match.output.2)
         return switch match.output.1 {
@@ -51,7 +56,15 @@ public enum IssuePage {
         let description = issue.description.html.isEmpty ? "<p class=\"empty\">\(localized("설명이 없습니다."))</p>" : ""
         let older = comments.olderCount > 0
             ? "<a href=\"\(actionPrefix)issue\">\(localized("이전 댓글 \(comments.olderCount)개 웹에서 보기"))</a>" : ""
+        func name(_ comment: Comment) -> String {
+            let name = HTML.escape(comment.author)
+            return link(to: comment.authorID).map { "<a class=\"person\" href=\"\($0)\" aria-label=\"\(HTML.escape(localized("\(comment.author) 프로필 보기")))\">\(name)</a>" } ?? name
+        }
+        // The name beside it is the same link, so the keyboard and VoiceOver pass over this one.
         func avatar(_ comment: Comment) -> String {
+            link(to: comment.authorID).map { "<a class=\"face\" href=\"\($0)\" tabindex=\"-1\" aria-hidden=\"true\">\(face(comment))</a>" } ?? face(comment)
+        }
+        func face(_ comment: Comment) -> String {
             if let source = comment.avatar.flatMap(AvatarURL.onPage) { return "<img class=\"avatar\" alt=\"\" src=\"\(HTML.escape(source))\">" }
             return "<span class=\"avatar\" aria-hidden=\"true\">\(HTML.escape(String(comment.author.prefix(1))))</span>"
         }
@@ -67,7 +80,7 @@ public enum IssuePage {
             let id = HTML.escape(comment.id), isMine = me != nil && comment.authorID == me
             return """
             <article id="comment-\(id)" class="comment\(comment.id == focus ? " focus" : "")\(isMine ? " mine" : "")">\(avatar(comment))<div class="main">
-            <header><b>\(HTML.escape(comment.author))</b>\(time(comment))<span class="acts"><a href="\(actionPrefix)reply/\(id)">\(replyIcon)\(localized("답글"))</a><a class="more" href="\(actionPrefix)menu/\(id)" title="\(more)" aria-label="\(more)">\(moreIcon)</a></span></header>
+            <header><b>\(name(comment))</b>\(time(comment))<span class="acts"><a href="\(actionPrefix)reply/\(id)">\(replyIcon)\(localized("답글"))</a><a class="more" href="\(actionPrefix)menu/\(id)" title="\(more)" aria-label="\(more)">\(moreIcon)</a></span></header>
             \(body(comment.body))
             </div></article>
             """
@@ -104,9 +117,10 @@ public enum IssuePage {
         """
     }
 
+    static func color(of category: String?) -> String { switch category { case "done": "green"; case "indeterminate": "blue"; default: "neutral" } }
+
     private static func status(of issue: Hit) -> String {
-        let color = switch issue.statusCategory { case "done": "green"; case "indeterminate": "blue"; default: "neutral" }
-        return issue.status.isEmpty ? "" : "<span class=\"status \(color)\">\(HTML.escape(issue.status))</span>"
+        issue.status.isEmpty ? "" : "<span class=\"status \(color(of: issue.statusCategory))\">\(HTML.escape(issue.status))</span>"
     }
 
     /// The issues below this one with how many are done, for the page's `#children`. `isCut` when more may be there; then nobody knows how many are done.
@@ -332,7 +346,7 @@ public enum IssuePage {
       for (const line of later.querySelectorAll('.linked a[data-key]')) {
         const who = line.querySelector('.who'), old = lines.get(line.dataset.key);
         if (!old?.childElementCount || who.childElementCount) continue;
-        line.dataset.label = line.getAttribute('aria-label'); line.setAttribute('aria-label', line.dataset.label + ', ' + old.title);
+        line.dataset.label = line.getAttribute('aria-label'); line.setAttribute('aria-label', line.dataset.label + ', ' + old.dataset.label);
         who.replaceWith(old.cloneNode(true));
       }
       for (const list of section.querySelectorAll('ul.all')) later.querySelector('#' + list.id)?.classList.add('all');
@@ -411,10 +425,110 @@ public enum IssuePage {
       if (!who || !person) continue;
       const face = makeFace(person), name = document.createElement('span'), isNew = !who.childElementCount;
       face.classList.toggle('none', person.isNobody); name.textContent = person.name;
-      who.classList.toggle('nobody', person.isNobody); who.title = person.label; who.replaceChildren(face, name);
+      who.classList.toggle('nobody', person.isNobody); who.title = who.dataset.label = person.label; who.replaceChildren(face, name);
       if (moves && isNew && who.offsetParent) who.animate({ opacity: [0, 1], transform: ['translateY(4px)', 'none'], filter: ['blur(2px)', 'none'] }, { duration: 300, delay: Math.min(count++, 6) * 40, easing: curve, fill: 'backwards' });
       link.dataset.label ??= link.getAttribute('aria-label'); link.setAttribute('aria-label', link.dataset.label + ', ' + person.label);
     }
+    """
+
+    /// What `peopleScript` takes: whom a small card can show, by account.
+    public static func cards(of people: [String: Colleague]) -> [String: [String: String]] {
+        people.filter { !$0.value.name.isEmpty }.mapValues { person in
+            ["name": person.name, "letter": String(person.name.prefix(1)), "source": person.avatar.map(AvatarURL.large).flatMap(AvatarURL.onPage) ?? "", "small": person.avatar.flatMap(AvatarURL.onPage) ?? ""]
+        }
+    }
+
+    /// The name under which the app answers the cards: to `{ issue: link }` with an `IssuePreview.card` or null, to `{ copy: link }` with whether it is copied.
+    public static let cardHandler = "card"
+    /// The buttons of an issue's card.
+    public static var cardWords: [String: String] { ["open": localized("열기"), "copy": localized("링크 복사")] }
+
+    /// Run by the app with `people` and `words` on a filled page, again when more people are known. Under the pointer a name, picture or mention shows whose it is, and a link to an issue what that is about. The pointer can go on to the issue's card.
+    /// The cards stand beside the body: `updateScript` changes only that. They are for the pointer alone; the links lead to the same.
+    public static let peopleScript = """
+    \(makeFace)
+    globalThis.cardsOfPeople = people;
+    if (document.getElementById('person-card')) return globalThis.cardsChanged?.();
+    const make = (kind, name, text = '') => { const node = document.createElement(kind); node.className = name; node.textContent = text; return node; };
+    const [tip, pop] = ['person-card', 'issue-card'].map((name) => { const card = make('div', ''); card.id = name; card.setAttribute('aria-hidden', 'true'); document.documentElement.append(card); return card; });
+    const accountOf = (link) => {
+      const own = /^jira-app:[^/]+\\/person\\/(.+)$/.exec(link.getAttribute('href'))?.[1];
+      if (own) return own;
+      const url = URL.parse ? URL.parse(link.href) : null;
+      return url?.host === location.host && url.pathname === '/secure/ViewProfile.jspa' ? url.searchParams.get('accountId') : null;
+    };
+    const issueOf = (link) => link.host === location.host && link.pathname.startsWith('/browse/') && !pop.contains(link);
+    let over = null, wait = 0, going = 0;
+    const stay = () => { clearTimeout(going); going = 0; };
+    const hide = () => { clearTimeout(wait); stay(); over = null; tip.classList.remove('on'); pop.classList.remove('on'); };
+    // The issue's card waits a moment for the pointer to come.
+    const leave = () => {
+      clearTimeout(wait); over = null; tip.classList.remove('on');
+      if (pop.classList.contains('on')) going ||= setTimeout(() => { going = 0; pop.classList.remove('on'); }, 250);
+    };
+    const place = (card, link, x, left, prefersAbove) => {
+      // A link may go on in the next line.
+      const boxes = [...link.getClientRects()], box = boxes.find((box) => x >= box.left && x <= box.right) ?? boxes[0], gap = 6, edge = 8;
+      if (!box) return;
+      const above = box.top - card.offsetHeight - gap, below = box.bottom + gap, last = innerHeight - card.offsetHeight - edge;
+      const top = prefersAbove ? (above >= edge ? above : below) : below <= last ? below : above >= edge ? above : Math.max(edge, last);
+      card.style.left = Math.max(edge, Math.min(left(box), document.documentElement.clientWidth - card.offsetWidth - edge)) + 'px';
+      card.style.top = top + 'px';
+      card.classList.add('on');
+    };
+    const button = (kind, shape, label) => {
+      const node = make(kind, 'tool'); node.innerHTML = shape; node.title = label; node.tabIndex = -1;
+      return node;
+    };
+    const showIssue = async (link, x) => {
+      const issue = await webkit.messageHandlers.\(cardHandler).postMessage({ issue: link.href }).catch(() => null);
+      if (!issue || over !== link || !link.isConnected) return;
+      const open = button('a', '\(openIcon)', words.open), copy = button('button', '\(copyIcon)', words.copy), tools = make('div', 'tools');
+      open.href = issue.url; open.addEventListener('click', () => setTimeout(hide));
+      copy.onclick = async () => { if (await webkit.messageHandlers.\(cardHandler).postMessage({ copy: issue.url }).catch(() => false)) { copy.innerHTML = '\(doneIcon)'; copy.classList.add('done'); } };
+      tools.append(open, copy);
+      const face = makeFace(issue), who = make('span', 'whose'), first = make('div', 'fact'), second = make('div', 'fact');
+      face.classList.toggle('none', issue.isNobody); who.append(face, make('span', '', issue.name));
+      if (issue.status) first.append(make('span', 'status ' + issue.color, issue.status));
+      first.append(make('span', 'key', issue.key));
+      second.append(who); if (issue.due) second.append(make('span', issue.isLate ? 'due late' : 'due', issue.due));
+      pop.replaceChildren(tools, ...(issue.above ? [make('div', 'over-title', issue.above)] : []), make('div', 'name', issue.title), first, second, ...(issue.excerpt ? [make('p', 'text', issue.excerpt)] : []));
+      // The system's own label would cover the card.
+      for (const node of [link, ...link.querySelectorAll('[title]')]) node.removeAttribute('title');
+      stay(); shown = link;
+      place(pop, link, x, () => x - 24, false);
+    };
+    // `waiting` is the name under the pointer whose card is due: it may have to come, or to change, when more is known.
+    let shown = null, waiting = null;
+    globalThis.cardsChanged = () => { if (waiting && waiting.link === over) show(waiting.link, waiting.x); };
+    const show = (link, x) => {
+      waiting = { link, x };
+      const account = accountOf(link), person = link.isConnected && Object.hasOwn(globalThis.cardsOfPeople, account) && globalThis.cardsOfPeople[account];
+      if (!person) return;
+      const face = makeFace(person), name = document.createElement('span');
+      face.onerror = () => { face.onerror = null; face.src = person.small; };
+      name.textContent = person.name; tip.replaceChildren(face, name);
+      place(tip, link, x, (box) => box.left - 8, true);
+    };
+    document.addEventListener('mouseover', (event) => {
+      // A link passed on the way here is over, too.
+      if (pop.contains(event.target)) { clearTimeout(wait); over = null; return stay(); }
+      const link = event.target.closest?.('a[href]') ?? null, x = event.clientX;
+      if (link && link === over) return;
+      leave();
+      if (!link) return;
+      if (link === shown && pop.classList.contains('on')) { over = link; return stay(); }
+      if (accountOf(link)) { over = link; wait = setTimeout(() => show(link, x), 300); } else if (issueOf(link)) { over = link; wait = setTimeout(() => showIssue(link, x), 450); }
+    });
+    document.addEventListener('mouseout', (event) => { if (!event.relatedTarget) leave(); });
+    // What is pressed on the card has to be there still when the button goes up.
+    for (const name of ['scroll', 'mousedown', 'keydown', 'blur']) addEventListener(name, (event) => { if (name === 'mousedown' ? !pop.contains(event.target) : name !== 'blur' || event.target === window) hide(); }, { capture: true, passive: true });
+    """
+
+    /// Run by the app to go to the comment `id` once more.
+    public static let visitScript = """
+    \(moves)
+    document.getElementById('comment-' + id)?.scrollIntoView({ block: 'center', behavior: moves ? 'smooth' : 'auto' });
     """
 
     /// A picture, or the first letter of the name.
@@ -493,15 +607,18 @@ public enum IssuePage {
     private static func icon(_ shape: String) -> String { "<svg class=\"glyph\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">\(shape)</svg>" }
     private static let replyIcon = icon("<path d=\"M6.5 3.5 3 7l3.5 3.5M3.5 7H9a4 4 0 0 1 4 4v1.5\"/>")
     private static let moreIcon = icon("<path d=\"M3.5 8h.01M8 8h.01M12.5 8h.01\" stroke-width=\"2.4\"/>")
+    private static let openIcon = icon("<path d=\"M6.5 3.5h-3v9h9v-3M9 3.5h3.5V7M12.2 3.8 7.5 8.5\"/>")
+    private static let copyIcon = icon("<path d=\"M6.8 9.2a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.7.7M9.2 6.8a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.7-.7\"/>")
+    private static let doneIcon = icon("<path d=\"m3.5 8.5 3 3 6-7\"/>")
     private static let editIcon = icon("<path d=\"m3 13 .6-2.8L10.8 3l2.2 2.2-7.2 7.2L3 13Z\"/>")
 
     /// The formats and colors of Jira's issue page, with the values of Atlassian's design tokens, set a little closer. The description's sections are boxes, as in the system's settings; comments are bubbles.
     private static let css = """
-    :root { color-scheme: light dark; --text: #292a2e; --subtle: #505258; --subtlest: #6b6e76; --link: #1868db; --surface: #ffffff;
+    :root { color-scheme: light dark; --text: #292a2e; --subtle: #505258; --subtlest: #6b6e76; --link: #1868db; --late: #ae2e24; --surface: #ffffff;
       --border: #0b120e24; --grid: #dddee1; --head: #f0f1f2; --neutral: #0515240f; --input: #8c8f97; --brand: #1868db; --on-brand: #ffffff; --bubble: #f0f1f2; --my-bubble: #e0ecfc; --page: #f4f4f6; --cell: #ffffff; --edge: 0 0 0 0.5px #0000001a, 0 1px 2px #0000000a;
       --s-neutral: #dddee1; --s-blue: #cfe1fd; --s-green: #baf3db; --s-yellow: #f5e989; --s-red: #ffd5d2; --s-purple: #eed7fc; --done: #4bce97;
       --p-info: #e9f2fe; --p-note: #f8eefe; --p-success: #efffd6; --p-warning: #fff5db; --p-error: #ffeceb; }
-    @media (prefers-color-scheme: dark) { :root { --text: #cecfd2; --subtle: #a9abaf; --subtlest: #96999e; --link: #669df1; --surface: #1f1f21;
+    @media (prefers-color-scheme: dark) { :root { --text: #cecfd2; --subtle: #a9abaf; --subtlest: #96999e; --link: #669df1; --late: #fd9891; --surface: #1f1f21;
       --border: #e3e4f21f; --grid: #4b4d51; --head: #303134; --neutral: #ceced912; --input: #7e8188; --brand: #669df1; --on-brand: #1f1f21; --bubble: #2b2c2f; --my-bubble: #21324d; --page: #18181a; --cell: #262628; --edge: 0 0 0 0.5px #ffffff1a;
       --s-neutral: #4b4d51; --s-blue: #123263; --s-green: #164b35; --s-yellow: #533f04; --s-red: #5d1f1a; --s-purple: #48245d; --done: #2abb7f;
       --p-info: #1c2b42; --p-note: #35243f; --p-success: #28311b; --p-warning: #3a2c1f; --p-error: #42221f; } }
@@ -541,7 +658,16 @@ public enum IssuePage {
     .panel, .decision { display: flex; gap: 12px; padding: 12px 16px; border-radius: 4px; background: var(--neutral); } .panel > div, .decision > div { flex: 1; min-width: 0; }
     .mark { flex: none; font-weight: 700; width: 16px; text-align: center; color: var(--subtle); }
     .info { background: var(--p-info); } .note { background: var(--p-note); } .success, .tip { background: var(--p-success); } .warning { background: var(--p-warning); } .error { background: var(--p-error); }
-    .mention { color: var(--subtle); background: var(--neutral); border-radius: 20px; padding: 1px 4px 1px 3px; }
+    .mention, a.mention:visited { color: var(--subtle); background: var(--neutral); border-radius: 20px; padding: 1px 4px 1px 3px; } a.mention:hover { color: var(--text); }
+    a.person, a.person:visited { color: inherit; } a.face { flex: none; height: fit-content; border-radius: 50%; } a.face > * { display: block; } a.face:hover { text-decoration: none; }
+    #person-card { position: fixed; z-index: 2; display: flex; align-items: center; gap: 10px; max-width: 280px; box-sizing: border-box; padding: 9px 14px 9px 9px; border-radius: 13px; background: var(--cell); color: var(--text); font: 600 14px/20px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 6px 20px #0000002e; pointer-events: none; visibility: hidden; opacity: 0; }
+    #person-card.on { visibility: visible; opacity: 1; } #person-card .avatar { width: 40px; height: 40px; font-size: 16px; line-height: 40px; } #person-card span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #issue-card { position: fixed; z-index: 2; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 12px 14px; border-radius: 13px; background: var(--cell); color: var(--text); font: 13px/19px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 8px 24px #0000002e; visibility: hidden; opacity: 0; } #issue-card.on { visibility: visible; opacity: 1; }
+    #issue-card .tools { position: absolute; top: 6px; right: 6px; display: flex; } #issue-card .tool, #issue-card .tool:visited { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--subtle); display: grid; place-items: center; } #issue-card .tool:hover { background: var(--neutral); color: var(--text); } #issue-card .tool.done { color: var(--link); } #issue-card .tool .glyph { margin: 0; }
+    #issue-card .over-title { margin: 0 62px 4px 0; font-size: 12px; line-height: 16px; color: var(--subtlest); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #issue-card .name { font-size: 15px; line-height: 21px; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } #issue-card .tools + .name { margin-right: 62px; }
+    #issue-card .fact { display: flex; align-items: center; gap: 8px; margin-top: 8px; } #issue-card .key { font-size: 12px; color: var(--subtlest); font-variant-numeric: tabular-nums; } #issue-card .whose { display: flex; align-items: center; gap: 6px; min-width: 0; } #issue-card .whose .avatar { width: 20px; height: 20px; font-size: 10px; line-height: 20px; } #issue-card .whose span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #issue-card .due { margin-left: auto; flex: none; font-size: 12px; color: var(--subtlest); } #issue-card .late { color: var(--late); font-weight: 600; }
+    #issue-card .text { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--border); color: var(--subtle); overflow-wrap: anywhere; } #issue-card .text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    @media (prefers-reduced-motion: no-preference) { #person-card, #issue-card { transition: opacity .15s ease-out, visibility .15s, translate .15s ease-out; translate: 0 4px; } :is(#person-card, #issue-card).on { translate: none; } }
     .date { background: var(--neutral); border-radius: 4px; padding: 2px 4px; }
     .status { display: inline-block; font-size: 12px; line-height: 16px; font-weight: 500; padding: 0 4px; border-radius: 4px; color: var(--text); background: var(--s-neutral); vertical-align: 1px; }
     .status.blue { background: var(--s-blue); } .status.green { background: var(--s-green); } .status.yellow { background: var(--s-yellow); } .status.red { background: var(--s-red); } .status.purple { background: var(--s-purple); }

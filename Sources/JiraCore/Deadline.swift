@@ -7,6 +7,8 @@ public struct Deadline: Equatable, Sendable {
     /// How much of the time since the start is gone, from 0 to 1. Nil without a start before it.
     public let share: Double?
 
+    public var text: String { daysLeft == 0 ? localized("오늘까지") : daysLeft > 0 ? localized("\(daysLeft)일 남음") : localized("\(-daysLeft)일 지남") }
+
     /// The days as Jira writes them.
     public init?(start: String?, due: String?, today: Date = .now) {
         // The time zone `JiraDay` reads days in.

@@ -11,6 +11,10 @@ struct IssueWebView: NSViewRepresentable {
     var children = ""
     /// Of the issues below and those linked, by key.
     var assignees: [String: Assigned] = [:]
+    /// Whom the page names, by account.
+    var people: [String: Colleague] = [:]
+    /// Goes up when the page should go to `focus` again.
+    var visits = 0
     let client: JiraClient
     let zoom: Double
     let openIssue: (IssueLink) -> Void
@@ -18,6 +22,8 @@ struct IssueWebView: NSViewRepresentable {
     /// What the menu of a comment offers.
     let menu: (String) -> [IssuePage.Action]
     let act: (IssuePage.Action) -> Void
+    /// What the card of a link tells.
+    let preview: (String) async -> IssuePreview?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -27,6 +33,8 @@ struct IssueWebView: NSViewRepresentable {
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: IssuePage.imageScheme)
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: AvatarURL.scheme)
+        // Only the app's own scripts can ask it.
+        configuration.userContentController.addScriptMessageHandler(CardAnswer(of: context.coordinator), contentWorld: .defaultClient, name: IssuePage.cardHandler)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.underPageBackgroundColor = .textBackgroundColor
@@ -60,6 +68,8 @@ struct IssueWebView: NSViewRepresentable {
         private var shownReactors: [String: [Reactor]]?
         private var shownChildren: String?
         private var shownAssignees: [String: Assigned]?
+        private var shownPeople: [String: Colleague]?
+        private var shownVisits = 0
         /// The comment the page last went to.
         private var reached: String?
         private var images: [ObjectIdentifier: Task<Void, Never>] = [:]
@@ -83,7 +93,7 @@ struct IssueWebView: NSViewRepresentable {
 
         func load(in webView: WKWebView) {
             guard let shown, let parent else { return }
-            shownReactors = nil; shownChildren = nil; shownAssignees = nil
+            shownReactors = nil; shownChildren = nil; shownAssignees = nil; shownPeople = nil; shownVisits = parent.visits
             // In place of the note. A page that is there stays until the next one is.
             if cover?.isHidden == false { cover?.showProgress() }
             current = webView.loadHTMLString(shown.html, baseURL: parent.client.site.url)
@@ -113,7 +123,7 @@ struct IssueWebView: NSViewRepresentable {
                 return action.navigationType == .other && action.request.url == parent?.client.site.url ? .allow : .cancel
             }
             if let url = action.request.url {
-                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if case .showAll(let list) = IssuePage.action(url) { webView.callAsyncJavaScript(IssuePage.showAllScript, arguments: ["id": list], in: nil, in: .defaultClient) } else if let action = IssuePage.action(url) { parent?.act(action) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
+                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if case .showAll(let list) = IssuePage.action(url) { webView.callAsyncJavaScript(IssuePage.showAllScript, arguments: ["id": list], in: nil, in: .defaultClient) } else if let action = IssuePage.action(url) { parent?.act(action) } else if let person = parent?.client.site.account(url) { parent?.act(.person(person)) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
             }
             return .cancel
         }
@@ -163,6 +173,14 @@ struct IssueWebView: NSViewRepresentable {
                 shownAssignees = assignees
                 webView.callAsyncJavaScript(IssuePage.assigneesScript, arguments: ["people": IssuePage.assignees(assignees)], in: nil, in: .defaultClient) { [weak self] _ in self?.parent?.finder.pageChanged() }
             }
+            if shownReactors != nil, let people = parent?.people, shownPeople != people {
+                shownPeople = people
+                webView.callAsyncJavaScript(IssuePage.peopleScript, arguments: ["people": IssuePage.cards(of: people), "words": IssuePage.cardWords], in: nil, in: .defaultClient)
+            }
+            if shownReactors != nil, let parent, shownVisits != parent.visits {
+                shownVisits = parent.visits
+                webView.callAsyncJavaScript(IssuePage.visitScript, arguments: ["id": parent.focus ?? ""], in: nil, in: .defaultClient)
+            }
             guard let known = shownReactors, let reactors = parent?.reactors, known != reactors else { return }
             shownReactors = reactors
             webView.callAsyncJavaScript(IssuePage.reactorsScript, arguments: ["lines": IssuePage.reactorLines(reactors)], in: nil, in: .defaultClient)
@@ -198,6 +216,22 @@ struct IssueWebView: NSViewRepresentable {
     }
 }
 
+/// Answers the page's cards. WebKit keeps this one, and with it nothing else.
+private final class CardAnswer: NSObject, WKScriptMessageHandlerWithReply {
+    private weak var coordinator: IssueWebView.Coordinator?
+    init(of coordinator: IssueWebView.Coordinator) { self.coordinator = coordinator }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard let parent = coordinator?.parent, let asked = message.body as? [String: String], asked.count == 1, let (kind, address) = asked.first,
+              let link = URL(string: address).flatMap(parent.client.site.issueLink) else { return (NSNull(), nil) }
+        switch kind {
+        case "issue": return (await parent.preview(link.key)?.card(site: parent.client.site) ?? NSNull(), nil)
+        case "copy": return (putOnPasteboard(parent.client.site.issueURL(link.key)), nil)
+        default: return (NSNull(), nil)
+        }
+    }
+}
+
 private extension IssuePage.Action {
     /// In the menu.
     var title: String {
@@ -209,6 +243,7 @@ private extension IssuePage.Action {
         case .editOnWeb: localized("웹에서 수정")
         case .delete: localized("삭제…")
         case .showOnWeb: localized("브라우저에서 열기")
+        case .person: localized("프로필 보기")
         }
     }
 }

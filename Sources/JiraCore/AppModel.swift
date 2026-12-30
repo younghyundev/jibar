@@ -132,6 +132,19 @@ public final class AppModel {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var reacting: Task<Void, Never>?
     @ObservationIgnored private var assigning: Task<Void, Never>?
+    /// Whose profile stands beside the open issue.
+    public private(set) var profile: Profile?
+    @ObservationIgnored private var profiling: Task<Void, Never>?
+    /// Those who were looked up, as comments only mention them.
+    private var lookedUp: [String: Colleague] = [:]
+    /// Accounts Jira doesn't know, or not any more.
+    @ObservationIgnored private var unknown: Set<String> = []
+    @ObservationIgnored private var naming: Task<Void, Never>?
+    @ObservationIgnored private var previews: [String: (date: Date, preview: IssuePreview?)] = [:]
+    /// Those on their way: the pointer may come back before the answer does.
+    @ObservationIgnored private var previewing: [String: Task<IssuePreview?, Never>] = [:]
+    /// Goes up when the page should go to `open.focus`, also when it was there before.
+    public private(set) var visits = 0
     @ObservationIgnored private var polling: Task<Void, Never>?
     /// How long after a look at the inbox the next one comes. A change looks at once.
     public var interval: TimeInterval = AppModel.shortest { didSet { if interval != oldValue { looksSoon = true; pause?.cancel() } } }
@@ -191,7 +204,7 @@ public final class AppModel {
         self.client = client
         session += 1; inboxFailures = 0; isRefreshing = false; isLoadingWork = false; isMarkingAll = false
         cloudID = nil; seen = [:]; readHere = [:]; changes = [:]; noHistoryUntil = .distantPast; quietUntil = .distantPast; pendingRead = []
-        notices = []; selectedID = nil; open = nil; past = []; future = []
+        notices = []; selectedID = nil; open = nil; past = []; future = []; closeProfile(); naming?.cancel(); lookedUp = [:]; unknown = []; previews = [:]
         recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
         work = nil; workError = nil; labels = nil; me = nil; issues = [:]; lastLook = .distantPast; asked = (.distantPast, [])
@@ -236,7 +249,7 @@ public final class AppModel {
             if now != open { open = now }
             learn(hit(later), about: later.key, from: ask)
             reacting?.cancel(); assigning?.cancel()
-            showReactors(on: link); showAssignees(on: link)
+            showReactors(on: link); showAssignees(on: link); lookUpPeople()
         } catch {
             // It stays as it was. The next look may do better.
             if session == self.session { wait(asAskedIn: error) }
@@ -250,7 +263,7 @@ public final class AppModel {
         await pause.value
     }
 
-    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel(); reacting?.cancel(); assigning?.cancel() }
+    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel(); reacting?.cancel(); assigning?.cancel(); profiling?.cancel(); naming?.cancel(); previewing.values.forEach { $0.cancel() }; previewing = [:] }
 
     // MARK: List
 
@@ -687,6 +700,7 @@ public final class AppModel {
 
     /// A failed change was shown with its issue; it needn't be told again.
     private func leave() {
+        closeProfile()
         if let key = open?.issue?.key { editErrors[newSlot(key)] = nil }
     }
 
@@ -735,7 +749,7 @@ public final class AppModel {
             guard isCurrent() else { return }
             open?.error = failure?.localizedDescription; open?.isLoading = false
             if let failure { wait(asAskedIn: failure) }
-            showReactors(on: link); showAssignees(on: link)
+            showReactors(on: link); showAssignees(on: link); lookUpPeople()
         }
     }
 
@@ -773,6 +787,118 @@ public final class AppModel {
                 if session == self.session { wait(asAskedIn: error) }
             }
         }
+    }
+
+    /// For the card of a link under the pointer. Nil when it can't be had: the link is there without it. What was read lately is taken again.
+    public func preview(of key: String) async -> IssuePreview? {
+        guard let client, key != open?.link.key else { return nil }
+        if let known = previews[key], Date.now.timeIntervalSince(known.date) < Self.shortest { return known.preview }
+        if let asked = previewing[key] { return await asked.value }
+        guard quietUntil <= .now else { return nil }
+        let session = session, asked = Task { await readPreview(of: key, client, session) }
+        previewing[key] = asked
+        let preview = await asked.value
+        if session == self.session { previewing[key] = nil }
+        return preview
+    }
+
+    private func readPreview(of key: String, _ client: JiraClient, _ session: Int) async -> IssuePreview? {
+        do {
+            let preview = try await client.preview(key)
+            guard session == self.session else { return nil }
+            previews = previews.filter { Date.now.timeIntervalSince($0.value.date) < Self.shortest }
+            previews[key] = (.now, preview)
+            return preview
+        } catch {
+            guard session == self.session else { return nil }
+            wait(asAskedIn: error)
+            // Not again each time the pointer passes over an issue that isn't there.
+            if case JiraError.notFound = error { previews[key] = (.now, nil) }
+            return nil
+        }
+    }
+
+    // MARK: People
+
+    /// Everyone the open issue names who is known, by account.
+    public var people: [String: Colleague] {
+        // A mention has a name, but no picture.
+        var found = Dictionary(uniqueKeysWithValues: mentioned.map { ($0.key, lookedUp[$0.key] ?? Colleague(id: $0.key, name: $0.value)) })
+        for person in [open?.issue?.details.assignee, open?.issue?.details.reporter].compactMap(\.self) { found[person.id] = Colleague(person) }
+        for comment in open?.comments?.comments ?? [] {
+            if let id = comment.authorID, found[id]?.avatar == nil { found[id] = Colleague(id: id, name: comment.author, avatar: comment.avatar) }
+        }
+        return found
+    }
+
+    private var mentioned: [String: String] { (open?.comments?.comments ?? []).reduce(open?.issue?.mentions ?? [:]) { $0.merging($1.mentions) { $0.isEmpty ? $1 : $0 } } }
+
+    /// Those only mentioned come with an ID and nothing else. Of its own, so that nothing waits for it; the issue does without it.
+    private func lookUpPeople() {
+        guard quietUntil <= .now, let client else { return }
+        let known = people, session = session
+        let missing = mentioned.keys.filter { lookedUp[$0] == nil && !unknown.contains($0) && known[$0]?.avatar == nil }.sorted()
+        guard !missing.isEmpty else { return }
+        naming?.cancel()
+        naming = Task {
+            do {
+                let found = try await client.colleagues(missing)
+                guard !Task.isCancelled, session == self.session else { return }
+                found.forEach(learn)
+                unknown.formUnion(Set(missing).subtracting(found.map(\.id)))
+            } catch { if session == self.session { wait(asAskedIn: error) } }
+        }
+    }
+
+    /// Shows someone beside the open issue, until another issue is opened. Asking for the same one again looks again.
+    public func showProfile(of id: String) {
+        guard client != nil, open?.issue != nil, Colleague.isAccount(id) else { return }
+        profiling?.cancel()
+        profile = Profile(person: people[id] ?? lookedUp[id] ?? Colleague(id: id, name: ""), work: profile?.person.id == id ? profile?.work : nil)
+        profiling = Task {
+            async let named: Void = nameProfile(id), looked: Void = lookAtWork(of: id)
+            _ = await (named, looked)
+        }
+    }
+
+    public func closeProfile() { profiling?.cancel(); profile = nil }
+
+    private func learn(_ person: Colleague) {
+        lookedUp[person.id] = person
+        if profile?.person.id == person.id { profile?.person = person }
+    }
+
+    /// Without a name the picture's place and the issues are there still.
+    private func nameProfile(_ id: String) async {
+        guard profile?.person.name.isEmpty == true, !unknown.contains(id), quietUntil <= .now, let client else { return }
+        let session = session
+        do {
+            let found = try await client.colleagues([id])
+            guard session == self.session else { return }
+            found.forEach(learn)
+            if found.isEmpty { unknown.insert(id) }
+        } catch { if session == self.session { wait(asAskedIn: error) } }
+    }
+
+    private func lookAtWork(of id: String) async {
+        guard let client else { return }
+        let session = session
+        do {
+            let quiet = quietUntil.timeIntervalSinceNow
+            if quiet > 0 { throw JiraError.rateLimited(retryAfter: quiet) }
+            let work = try await client.work(of: id)
+            if !Task.isCancelled, profile?.person.id == id { profile?.work = work; profile?.error = nil }
+        } catch {
+            guard session == self.session else { return }
+            wait(asAskedIn: error)
+            if !Task.isCancelled, profile?.person.id == id { profile?.error = error.localizedDescription }
+        }
+    }
+
+    /// Takes the page to one of the comments it has.
+    public func read(_ comment: String) {
+        guard open?.comments?.comments.contains(where: { $0.id == comment }) == true else { return }
+        open?.focus = comment; visits += 1
     }
 
     private func learnAccount() async {

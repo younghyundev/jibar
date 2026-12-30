@@ -6,27 +6,56 @@ import SwiftUI
 struct Composer: View {
     let model: AppModel
     let key: String
+    let room: FieldRoom
     @AppStorage(Zoom.key) private var zoom = 1.0
     @State private var editor = EditorState()
+    /// Stays while its line folds.
+    @State private var lastReply: AppModel.Reply?
+    @State private var isOverSend = false
+    /// As the page last heard; nil at first, when nothing moves.
+    @State private var wasWriting: Bool?
 
     private var reply: AppModel.Reply? { model.reply(key) }
     private var isEditing: Bool { model.editedComment(key) != nil }
     private var isWriting: Bool { isEditing || editor.isFocused || !model.draft(key).isEmpty || reply != nil }
+
+    /// Closing is quicker than opening.
+    private static func seconds(_ isWriting: Bool) -> Double { isWriting ? 0.32 : 0.2 }
+
+    /// While Hangul is put together the draft may not know of it yet.
+    private var canSend: Bool { model.canSend(key) || !model.isSending(key) && editor.isComposing }
+
+    private var replied: some View {
+        let shown = reply ?? lastReply
+        return HStack(spacing: 4) {
+            Image(systemName: "arrowshape.turn.up.left").accessibilityHidden(true)
+            Avatar(name: shown?.author ?? "", url: shown?.avatar)
+            Text("\(shown?.author ?? "")에게 답글").lineLimit(1).truncationMode(.middle)
+            Button("답글 취소", systemImage: "xmark.circle.fill") { model.cancelReply(key) }.labelStyle(.iconOnly).buttonStyle(.plain).help("답글 취소")
+        }
+        .scaledFont(12).foregroundStyle(.secondary)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            Button("이모지 넣기", systemImage: "face.smiling") { editor.focus(); NSApp.orderFrontCharacterPalette(nil) }
+                .labelStyle(.iconOnly).buttonStyle(.plain).scaledFont(15).pointerStyle(isWriting ? .link : nil).help("이모지 넣기")
+            Text("@로 멘션").scaledFont(12).foregroundStyle(.secondary)
+            Spacer()
+            Button { editor.commit(); Task { await model.sendComment(to: key) } } label: {
+                Text(model.isSending(key) ? (isEditing ? "저장하는 중…" : "보내는 중…") : isEditing ? "저장" : "보내기").scaledFont(13, .medium).padding(.horizontal, 8)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .keyboardShortcut(.return, modifiers: .command).disabled(!canSend).pointerStyle(canSend && isWriting ? .link : nil)
+            .brightness(isOverSend && canSend ? -0.06 : 0).animation(Motion.fade(0.12), value: isOverSend).onHover { isOverSend = $0 }.help(isEditing ? "저장 (⌘↩)" : "보내기 (⌘↩)")
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             UnsentReplies(model: model, key: key, isFree: !editor.isComposing) { if model.takeFocusRequest() { editor.focus() } }
             if let error = model.sendError(key) {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).scaledFont(12).fixedSize(horizontal: false, vertical: true)
-            }
-            if let reply {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrowshape.turn.up.left").accessibilityHidden(true)
-                    Avatar(name: reply.author, url: reply.avatar)
-                    Text("\(reply.author)에게 답글")
-                    Button("답글 취소", systemImage: "xmark.circle.fill") { model.cancelReply(key) }.labelStyle(.iconOnly).buttonStyle(.plain).help("답글 취소")
-                }
-                .scaledFont(12).foregroundStyle(.secondary)
             }
             if isEditing {
                 HStack(spacing: 4) {
@@ -36,34 +65,34 @@ struct Composer: View {
                 }
                 .scaledFont(12).foregroundStyle(.secondary)
             }
-            DraftEditor(draft: model.draft(key), state: editor, fontSize: 13 * zoom, isEditable: !model.isSending(key),
-                        label: isEditing ? localized("내 댓글 수정") : reply == nil ? localized("댓글 쓰기") : localized("답글 쓰기"))
-                .frame(height: isWriting ? min(max(editor.height, 96 * max(1, zoom)), 180 * max(1, zoom)) : 36 * max(1, zoom))
-                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
-                .overlay(alignment: .topLeading) {
-                    if model.draft(key).isEmpty, !editor.isComposing {
-                        Text(reply == nil ? "댓글 쓰기" : "답글 쓰기").scaledFont(13).foregroundStyle(.secondary)
-                            .padding(.leading, 13).padding(.top, 10).allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 0) {
+                replied.padding(.bottom, 8).modifier(Fold(isOpen: reply != nil)).clipped()
+                DraftEditor(draft: model.draft(key), state: editor, fontSize: 13 * zoom, isEditable: !model.isSending(key),
+                            label: isEditing ? localized("내 댓글 수정") : reply == nil ? localized("댓글 쓰기") : localized("답글 쓰기"))
+                    .frame(height: isWriting ? min(max(editor.height, 96 * max(1, zoom)), 180 * max(1, zoom)) : 36 * max(1, zoom))
+                    .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+                    .overlay(alignment: .topLeading) {
+                        if model.draft(key).isEmpty, !editor.isComposing {
+                            Text(reply == nil ? "댓글 쓰기" : "답글 쓰기").scaledFont(13).foregroundStyle(.secondary)
+                                .padding(.leading, 13).padding(.top, 10).allowsHitTesting(false)
+                        }
                     }
-                }
-                .overlay(alignment: .topLeading) { if !model.isSending(key) { FormatBar(editor: editor) } }
-                .popover(isPresented: Binding(get: { editor.address != nil }, set: { if !$0 { editor.address = nil } }), arrowEdge: .top) { LinkField(editor: editor) }
-                .popover(isPresented: Binding(get: { editor.query != nil }, set: { if !$0 { editor.dismiss() } }), arrowEdge: .top) { MentionList(editor: editor) }
-            if isWriting {
-                HStack(spacing: 8) {
-                    Button("이모지 넣기", systemImage: "face.smiling") { editor.focus(); NSApp.orderFrontCharacterPalette(nil) }
-                        .labelStyle(.iconOnly).buttonStyle(.plain).scaledFont(15).help("이모지 넣기")
-                    Text("@로 멘션").scaledFont(12).foregroundStyle(.secondary)
-                    Spacer()
-                    Button { editor.commit(); Task { await model.sendComment(to: key) } } label: {
-                        Text(model.isSending(key) ? (isEditing ? "저장하는 중…" : "보내는 중…") : isEditing ? "저장" : "보내기").scaledFont(13, .medium).padding(.horizontal, 8)
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    .keyboardShortcut(.return, modifiers: .command).disabled(!model.canSend(key) && (model.isSending(key) || !editor.isComposing)).help(isEditing ? "저장 (⌘↩)" : "보내기 (⌘↩)")
-                }
+                    .overlay(alignment: .topLeading) { if !model.isSending(key) { FormatBar(editor: editor) } }
+                    .popover(isPresented: Binding(get: { editor.address != nil }, set: { if !$0 { editor.address = nil } }), arrowEdge: .top) { LinkField(editor: editor) }
+                    .popover(isPresented: Binding(get: { editor.query != nil }, set: { if !$0 { editor.dismiss() } }), arrowEdge: .top) { MentionList(editor: editor) }
+                buttons.padding(.top, 8).modifier(Fold(isOpen: isWriting))
             }
+            // Only for opening and closing: a line that comes while one writes has its room at once.
+            .animation(Motion.move(Self.seconds(isWriting)), value: isWriting)
         }
         .padding(.horizontal, 24).padding(.vertical, 12)
+        // Comes once, with the size at the end: the page moves by itself, along the same curve.
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { height in
+            let isMoving = wasWriting.map { $0 != isWriting } ?? false
+            wasWriting = isWriting
+            room.take(height, in: isMoving ? Self.seconds(isWriting) : 0)
+        }
+        .onChange(of: reply, initial: true) { if let reply { lastReply = reply } }
         .onChange(of: reply) { if model.takeFocusRequest() { editor.focus() } }
         .task(id: editor.query) {
             guard let query = editor.query else { return }
@@ -108,5 +137,21 @@ private struct MentionList: View {
         }
         // Until the answer for the present name is here, the old one can't be chosen.
         .disabled(!editor.isCurrent).scaledFont(13).padding(4).frame(width: 260)
+    }
+}
+
+/// A line that takes its room only while it is open. It is always there, so that its height is known when it opens and every frame has a size.
+private struct Fold: ViewModifier {
+    let isOpen: Bool
+    @State private var height: CGFloat = 28
+
+    func body(content: Content) -> some View {
+        content.fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            // Seen a little after the room for it, gone before it.
+            .opacity(isOpen ? 1 : 0).offset(y: isOpen || Motion.isReduced ? 0 : 4)
+            .animation(Motion.fade(isOpen ? 0.18 : 0.1)?.delay(isOpen ? 0.1 : 0), value: isOpen)
+            .frame(height: isOpen ? height : 0, alignment: .top)
+            .disabled(!isOpen).allowsHitTesting(isOpen).accessibilityHidden(!isOpen)
     }
 }

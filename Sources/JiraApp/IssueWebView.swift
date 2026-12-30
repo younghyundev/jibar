@@ -14,7 +14,7 @@ struct IssueWebView: NSViewRepresentable {
     /// Whom the page names, by account.
     var people: [String: Colleague] = [:]
     /// How much of the view's lower end the comment field stands over.
-    var covered = 0.0
+    let room: FieldRoom
     /// Goes up when the page should go to `focus` again.
     var visits = 0
     let client: JiraClient
@@ -52,6 +52,7 @@ struct IssueWebView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         if view.pageZoom != zoom { view.pageZoom = zoom }
+        room.changed = { [weak coordinator, weak view] in if let coordinator, let view { coordinator.makeRoom(in: view) } }
         coordinator.makeRoom(in: view)
         guard coordinator.shown != page else { return coordinator.showLate(in: view) }
         coordinator.shown = page
@@ -174,10 +175,10 @@ struct IssueWebView: NSViewRepresentable {
         /// The page can be read to its end above the comment field.
         func makeRoom(in webView: WKWebView) {
             guard let known = shownRoom, let parent, webView.pageZoom > 0 else { return }
-            let room = parent.covered / webView.pageZoom
+            let room = parent.room.height / webView.pageZoom
             guard room != known else { return }
             shownRoom = room
-            webView.callAsyncJavaScript(IssuePage.roomScript, arguments: ["room": room, "follows": known >= 0], in: nil, in: .defaultClient)
+            webView.callAsyncJavaScript(IssuePage.roomScript, arguments: ["room": room, "follows": known >= 0, "seconds": parent.room.seconds], in: nil, in: .defaultClient)
         }
 
         /// What came after the page, once that is filled.

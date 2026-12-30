@@ -179,7 +179,7 @@ struct DetailView: View {
     @AppStorage(DetailsPanel.shownKey) private var showsDetails = true
     @State private var width = CGFloat.infinity
     /// Of the comment field, which stands over the text.
-    @State private var fieldHeight = 0.0
+    @State private var room = FieldRoom()
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
     private var isNarrow: Bool { width < panelWidth + 320 }
     @State private var showsInstead = false
@@ -267,7 +267,7 @@ struct DetailView: View {
                     ZStack(alignment: .bottom) {
                         IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site),
                                      focus: open.focus, reactors: open.reactors,
-                                     children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, covered: fieldHeight, visits: model.visits, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
+                                     children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, room: room, visits: model.visits, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
                                      menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
                             switch action {
                             case .reply(let id): model.startReply(to: id)
@@ -280,14 +280,11 @@ struct DetailView: View {
                             }
                         } preview: { await model.preview(of: $0) }
                         .id(issue.key)
-                        VStack(spacing: 0) {
-                            Divider()
-                            Composer(model: model, key: open.link.key).id("\(open.link.key) \(model.editedComment(open.link.key) ?? "")")
-                        }
+                        Composer(model: model, key: open.link.key, room: room).id("\(open.link.key) \(model.editedComment(open.link.key) ?? "")")
+                            .overlay(alignment: .top) { Divider() }
                         // The page blurs what passes behind it. Denser while a comment is written, and opaque with less transparency in the system's settings.
-                        .background(Color(nsColor: .textBackgroundColor).opacity(isOpaque ? 1 : fieldHeight > 90 * max(1, zoom) ? 0.5 : 0))
+                        .background(FieldGround(room: room, isOpaque: isOpaque, limit: 90 * max(1, zoom)))
                         .background { ClickStop() }
-                        .onGeometryChange(for: Double.self) { $0.size.height } action: { fieldHeight = $0 }
                     }
                 } else if let error = open.error {
                     ContentUnavailableView {
@@ -385,4 +382,34 @@ func shortTime(_ date: Date) -> String {
     Calendar.current.isDateInToday(date)
         ? date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: AppLanguage.locale))
         : date.formatted(Date.FormatStyle(locale: AppLanguage.locale).month().day())
+}
+
+/// How much the comment field takes from the page. Apart from the view's state: the page isn't built anew for that.
+@MainActor @Observable
+final class FieldRoom {
+    private(set) var height = 0.0
+    /// How long the field takes to get there.
+    @ObservationIgnored private(set) var seconds = 0.0
+    /// It went there with a movement, not at once as with another issue.
+    @ObservationIgnored private(set) var isMoving = false
+    @ObservationIgnored var changed: () -> Void = {}
+
+    func take(_ height: Double, in seconds: Double) {
+        guard height != self.height else { return }
+        isMoving = seconds > 0
+        self.height = height; self.seconds = seconds
+        changed()
+        self.seconds = 0
+    }
+}
+
+private struct FieldGround: View {
+    let room: FieldRoom
+    let isOpaque: Bool
+    let limit: Double
+
+    var body: some View {
+        let isWriting = room.height > limit
+        Color(nsColor: .textBackgroundColor).opacity(isOpaque ? 1 : isWriting ? 0.5 : 0).animation(room.isMoving ? Motion.fade() : nil, value: isWriting)
+    }
 }

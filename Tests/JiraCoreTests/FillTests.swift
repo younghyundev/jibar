@@ -66,7 +66,7 @@ import WebKit
         #expect(page.html.contains("<p class=\"empty alone\">"))
         await withCheckedContinuation { loader.done = $0; view.loadHTMLString(page.html, baseURL: site.url) }
         _ = try await view.callAsyncJavaScript(IssuePage.fillScript, arguments: ["bodies": page.bodies, "focus": NSNull()], contentWorld: .defaultClient)
-        func room(_ height: Double, follows: Bool = true) async throws { _ = try await view.callAsyncJavaScript(IssuePage.roomScript, arguments: ["room": height, "follows": follows], contentWorld: .defaultClient) }
+        func room(_ height: Double, follows: Bool = true, seconds: Double = 0) async throws { _ = try await view.callAsyncJavaScript(IssuePage.roomScript, arguments: ["room": height, "follows": follows, "seconds": seconds], contentWorld: .defaultClient) }
         func number(_ expression: String) async throws -> Double { try #require(try await view.callAsyncJavaScript("return " + expression, contentWorld: .defaultClient) as? Double) }
         let height = "document.documentElement.scrollHeight", left = height + " - innerHeight - scrollY"
         let before = try await number(height)
@@ -77,6 +77,20 @@ import WebKit
         try await room(140)
         #expect(try await number(left) < 2)
         #expect(try await number("innerHeight - document.querySelector('.empty').getBoundingClientRect().bottom") >= 140)
+        // With time to move it is seen where it was, and the page itself is already there.
+        let seen = "document.querySelector('.empty').getBoundingClientRect().bottom", moving = "roomMoves.length", was = try await number(seen)
+        try await room(240, seconds: 60)
+        #expect(try await number(moving) >= 2)
+        var now = try await number(seen)
+        #expect(abs(now - was) < 3)
+        // Turned back on the way: from where it is seen, not from the end.
+        try await room(140, seconds: 60)
+        now = try await number(seen)
+        #expect(abs(now - was) < 3)
+        try await room(240); try await room(140)
+        now = try await number(seen)
+        #expect(try await number(moving) == 0)
+        #expect(abs(now - was) < 2)
         // All in sight: its start is its end too. Only a page that has just come stays at its start.
         _ = try await view.callAsyncJavaScript("for (const p of [...document.querySelectorAll('.body p')].slice(1)) p.remove(); scrollTo(0, 0)", contentWorld: .defaultClient)
         try await room(60, follows: false)

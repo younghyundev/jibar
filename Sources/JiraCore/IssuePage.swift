@@ -537,11 +537,26 @@ public enum IssuePage {
     """
 
     /// Run by the app on a page with the height `room` of its lower end that the comment field stands over. With `follows` a page read to its end stays there, also a short one that is all in sight.
+    /// With `seconds` the page and the blur go there as the field does, from where they are seen now.
     public static let roomScript = """
-    const root = document.documentElement, isAtEnd = follows && root.scrollHeight - innerHeight - scrollY < 40;
+    \(moves)
+    const root = document.documentElement, top = (part) => part.getBoundingClientRect().top;
+    // What is in sight or about to be, but for the cards.
+    const parts = seconds ? [...document.body.children].filter((part) => { const box = part.getBoundingClientRect(); return box.bottom > -400 && box.top < innerHeight + 400 && getComputedStyle(part).position !== 'fixed'; }) : [];
+    const tops = parts.map(top), bar = parseFloat(getComputedStyle(document.body, '::after').height) || 0;
+    for (const move of globalThis.roomMoves ?? []) move.cancel();
+    globalThis.roomMoves = [];
+    const isAtEnd = follows && root.scrollHeight - innerHeight - scrollY < 40;
     globalThis.hideCards?.();
     root.style.setProperty('--covered', room + 'px');
     if (isAtEnd) scrollTo(0, root.scrollHeight);
+    if (!seconds || !moves) return;
+    const how = { duration: seconds * 1000, easing: curve };
+    globalThis.roomMoves.push(document.body.animate({ height: [bar + 'px', room + 'px'] }, { ...how, pseudoElement: '::after' }));
+    parts.forEach((part, index) => {
+      const way = tops[index] - top(part);
+      if (Math.abs(way) >= 1) globalThis.roomMoves.push(part.animate({ transform: [`translateY(${way}px)`, 'none'] }, how));
+    });
     """
 
     private static let covering = "const covered = () => parseFloat(document.documentElement.style.getPropertyValue('--covered')) || 0;"

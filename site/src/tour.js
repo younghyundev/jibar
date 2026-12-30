@@ -42,15 +42,16 @@ export function startTour() {
     say('[data-key]', `${second ? 'DEMO-4' : 'DEMO-3'} · ${word(status)}`); say('[data-status]', word(status))
     $('status').dataset.kind = status
     $('card-status').className = `s-${status === 'todo' ? 'doing' : status}`; say('#card-status span', word(status === 'todo' ? 'doing' : status))
-    say('#unread', String(state.unread)); say('[data-count]', String(state.unread))
+    say('#unread', String(state.unread)); say('[data-count]', String(state.unread)); say('#unread-line', word('appUnread').replace('{count}', state.unread))
     const person = word(state.person ? 'park' : 'lee'); say('[data-person]', person); say('[data-face]', person[0])
     desk.querySelector('[data-face]').className = `face ${state.person ? 'f1' : 'f2'}`
 
     $('menu-card').classList.toggle('over', state.over > 0.5)
     const first = typedPart(`${word('replyStart')}@`, state.first), last = typedPart(word('replyEnd'), state.last)
-    const draft = state.sent ? '' : first + (state.picked ? word('lee') : '') + last
-    say('#draft', draft)
-    $('composer').classList.toggle('filled', draft !== '')
+    // A name picked from the list takes the colour of a mention; one only typed would not.
+    const isPicked = !state.sent && state.picked > 0.5
+    say('#draft', state.sent ? '' : isPicked ? first.slice(0, -1) : first); say('#draft-name', isPicked ? `@${word('lee')}` : ''); say('#draft-end', state.sent ? '' : last)
+    $('composer').classList.toggle('filled', !state.sent && first !== '')
     $('mentions').classList.toggle('on', first.endsWith('@') && !state.picked)
     $('sent').classList.toggle('on', state.sent > 0.5); say('#talk-count', state.sent > 0.5 ? '3' : '2')
     $('pop-status').classList.toggle('on', state.popup === 1); $('pop-person').classList.toggle('on', state.popup === 2)
@@ -91,7 +92,7 @@ export function startTour() {
   go(35.2, 0.8, 'pick-person'); flip(35.6, { hot: 2 }); click(36.1, { popup: 0, hot: 0, person: 1 }); look(37, 1.6, 560, 350, 1); flip(40, {})
   onLanguage(() => {
     shownQuery = null
-    desk.querySelectorAll('[data-initial]').forEach((face) => { face.textContent = word(face.dataset.initial)[0] })
+    document.querySelectorAll('[data-initial]').forEach((face) => { face.textContent = word(face.dataset.initial)[0] })
     paint()
   })
   new ResizeObserver(paint).observe(screen)

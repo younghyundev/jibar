@@ -6,8 +6,8 @@ import { startPlay } from './play.js'
 import { startTour } from './tour.js'
 
 const NOTICES = {
-  full: () => [word('park'), word('settings'), word('comment')],
-  short: () => [word('park'), word('settings'), word('bannerAdded')],
+  full: () => [word('bannerTitle'), word('settings'), word('comment')],
+  short: () => [word('bannerTitle'), word('settings')],
   none: () => ['Jibar', word('bannerHidden')],
 }
 

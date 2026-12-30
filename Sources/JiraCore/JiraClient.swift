@@ -457,7 +457,8 @@ public struct JiraClient: Sendable {
     public func image(_ pageURL: URL) async throws -> (data: Data, type: String) {
         guard let url = IssuePage.siteImageURL(pageURL, site: site) else { throw JiraError.forbidden }
         var request = URLRequest(url: url)
-        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        // Asked for images alone, Jira answers 406 for an attachment. The transport takes nothing else anyway.
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
         let (data, response) = try await exchange(request, isWrite: false) { try await transport.image($0, limit: Self.imageLimit) }
         return (data, response.mimeType ?? "")
     }

@@ -129,6 +129,14 @@ import Testing
         }
     }
 
+    /// Jira answers 406 for an attachment when only "image/*" is accepted.
+    @Test func attachmentsAreAskedForInAnyType() async throws {
+        let transport = FakeTransport(), path = "/rest/api/3/attachment/thumbnail/1"
+        transport.on(path) { $0.value(forHTTPHeaderField: "Accept")?.contains("*/*") == true ? (200, "x") : (406, "{}") }
+        #expect(try await client(transport).image(URL(string: "jira-image://example.atlassian.net" + path)!).data == Data("x".utf8))
+        #expect(transport.requests(path).count == 1)
+    }
+
     @Test func redirectsDropTheTokenOnAnotherHost() {
         func next(_ url: String, method: String = "GET") -> URLRequest? {
             var request = URLRequest(url: URL(string: url)!)

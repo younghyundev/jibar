@@ -2,57 +2,21 @@ import Foundation
 
 /// Atlassian Document Format, the JSON tree Jira stores comments in.
 public enum ADF {
-    /// Plain text as a document: a blank line starts a paragraph, a line break stays one, URLs become links.
-    /// Nil when there is nothing but white space.
+    /// Plain text as a document. Nil when there is nothing but white space.
     public static func document(from text: String, mentions: Mentions = Mentions()) -> [String: Any]? {
-        var lines: [[Mentions.Piece]] = [[]]
-        for piece in mentions.pieces(of: text) {
-            guard case .text(let text) = piece else { lines[lines.count - 1].append(piece); continue }
-            for (index, part) in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n").enumerated() {
-                if index > 0 { lines.append([]) }
-                if !part.isEmpty { lines[lines.count - 1].append(.text(part)) }
-            }
-        }
-        let paragraphs = lines.split { $0.allSatisfy { if case .text(let text) = $0 { text.allSatisfy(\.isWhitespace) } else { false } } }
-        guard !paragraphs.isEmpty else { return nil }
-        let content = paragraphs.map { lines -> [String: Any] in
-            let inline = lines.enumerated().flatMap { index, line in
-                (index == 0 ? [] : [["type": "hardBreak"]]) + line.flatMap(nodes)
-            }
-            return ["type": "paragraph", "content": inline]
-        }
-        return ["type": "doc", "version": 1, "content": content]
+        Draft(text, mentions: mentions).document
     }
 
-    private static func nodes(_ piece: Mentions.Piece) -> [[String: Any]] {
-        switch piece {
-        case .text(let text): inlineNodes(text)
-        case .person(let person): [["type": "mention", "attrs": ["id": person.id, "text": Mentions.token(person)]]]
-        }
-    }
-
-    private static func inlineNodes(_ line: String) -> [[String: Any]] {
-        var nodes: [[String: Any]] = []
-        var rest = line[...]
-        // Hangul ends a URL: Korean particles are written right after it.
+    /// The text in pieces, with the addresses in it apart. Hangul ends one: Korean particles are written right after it.
+    static func addresses(in line: String) -> [(text: Substring, isAddress: Bool)] {
+        var pieces: [(text: Substring, isAddress: Bool)] = [], rest = line[...]
         while let match = rest.firstMatch(of: /https?:\/\/[^\s<>"'\p{Hangul}]+/) {
             var url = match.output
             while let last = url.last, ".,;:!?".contains(last) || (last == ")" && !url.contains("(")) { url.removeLast() }
-            if URLComponents(string: String(url))?.host?.isEmpty == false {
-                append(text: rest[..<url.startIndex], to: &nodes)
-                nodes.append(["type": "text", "text": String(url),
-                              "marks": [["type": "link", "attrs": ["href": String(url)]]]])
-            } else {
-                append(text: rest[..<url.endIndex], to: &nodes)
-            }
+            if URLComponents(string: String(url))?.host?.isEmpty == false { pieces += [(rest[..<url.startIndex], false), (url, true)] } else { pieces.append((rest[..<url.endIndex], false)) }
             rest = rest[url.endIndex...]
         }
-        append(text: rest, to: &nodes)
-        return nodes
-    }
-
-    private static func append(text: Substring, to nodes: inout [[String: Any]]) {
-        if !text.isEmpty { nodes.append(["type": "text", "text": String(text)]) }
+        return (pieces + [(rest, false)]).filter { !$0.text.isEmpty }
     }
 
     /// One line of a comment's text, for a preview.

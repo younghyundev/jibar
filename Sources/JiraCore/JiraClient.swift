@@ -338,7 +338,7 @@ public struct JiraClient: Sendable {
                     edited: item.updated != nil && item.updated != item.created,
                     body: .make(document: object["body"], rendered: item.renderedBody, site: site),
                     parentID: Self.parentID(object), authorID: (object["author"] as? [String: Any])?["accountId"] as? String,
-                    updated: item.updated, draft: CommentDraft(document: object["body"]),
+                    updated: item.updated, draft: Draft(document: object["body"]),
                     excerpt: object["body"].flatMap { ADF.line(ofComment: $0) } ?? HTML.line(item.renderedBody ?? ""), mentions: object["body"].map { ADF.mentions($0, site: site) } ?? [:])
         }
         return CommentPage(comments: comments.reversed(), total: reply.total)
@@ -351,8 +351,8 @@ public struct JiraClient: Sendable {
 
     /// Throws `.unconfirmed` when Jira may have saved it without us hearing so. Jira's documentation doesn't
     /// mention `parentId`, so a reply is one only if the answer says so.
-    public func addComment(_ text: String, to key: String, mentions: Mentions = Mentions(), parentID: String? = nil) async throws -> Posted {
-        guard let body = ADF.document(from: text, mentions: mentions) else { throw JiraError.api(localized("댓글이 비어 있습니다.")) }
+    public func addComment(_ draft: Draft, to key: String, parentID: String? = nil) async throws -> Posted {
+        guard let body = draft.document else { throw JiraError.api(localized("댓글이 비어 있습니다.")) }
         var content: [String: Any] = ["body": body]
         if let parentID { content["parentId"] = Int(parentID) ?? parentID }
         var request = request("rest/api/3/issue/\(key)/comment")
@@ -379,8 +379,8 @@ public struct JiraClient: Sendable {
     }
 
     /// `updated` is what the comment said when it was read; one changed since then is left alone.
-    public func updateComment(_ id: String, of key: String, updated: String?, text: String, mentions: Mentions) async throws {
-        guard let body = ADF.document(from: text, mentions: mentions) else { throw JiraError.comment(localized("댓글이 비어 있습니다.")) }
+    public func updateComment(_ id: String, of key: String, updated: String?, draft: Draft) async throws {
+        guard let body = draft.document else { throw JiraError.comment(localized("댓글이 비어 있습니다.")) }
         let path = "rest/api/3/issue/\(key)/comment/\(id)"
         try await aboutComment {
             guard let now = Self.object(try await send(request(path))) else { throw JiraError.badResponse }

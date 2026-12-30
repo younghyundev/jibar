@@ -424,3 +424,13 @@
 "바뀐 점" = "What’s New";
 "앱" = "App";
 "앱으로 보냄" = "Sent with an app";
+"굵게" = "Bold";
+"기울임" = "Italic";
+"취소선" = "Strikethrough";
+"코드" = "Code";
+"링크" = "Link";
+"서식" = "Format";
+"링크 주소" = "Link address";
+"넣기" = "Add";
+"주소를 확인하세요" = "Check the address";
+"인용" = "Quote";

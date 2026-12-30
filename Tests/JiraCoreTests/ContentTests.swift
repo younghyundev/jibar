@@ -77,7 +77,7 @@ import Testing
         #expect(document("보기: https://a.com/x?y=1&z=2를 확인") == doc([text("보기: "), link("https://a.com/x?y=1&z=2"), text("를 확인")]))
         #expect(document("(https://a.com/b).") == doc([text("("), link("https://a.com/b"), text(").")]))
         #expect(document("https://a.com/b_(c)") == doc([link("https://a.com/b_(c)")]))
-        #expect(document("https://. 끝") == doc([text("https://"), text(". 끝")]))
+        #expect(document("https://. 끝") == doc([text("https://. 끝")]))
         #expect(document("a.com") == doc([text("a.com")]))
     }
 

@@ -22,7 +22,6 @@ public struct MentionQuery: Equatable, Sendable {
 
 /// People mentioned in one draft, each at the place where the name was put. A name typed by hand mentions nobody.
 public struct Mentions: Equatable, Sendable {
-    enum Piece { case text(String), person(Choice) }
     private struct Item: Equatable { var range: NSRange; let person: Choice }
     private var items: [Item] = []
 
@@ -52,38 +51,5 @@ public struct Mentions: Equatable, Sendable {
         items.filter { NSMaxRange($0.range) <= text.length && text.substring(with: $0.range) == Self.token($0.person) }
     }
 
-    /// Without those the text no longer has.
-    func current(in text: String) -> Mentions {
-        var mentions = Mentions()
-        mentions.items = valid(in: text as NSString)
-        return mentions
-    }
-
-    func ranges(in text: String) -> [NSRange] { valid(in: text as NSString).map(\.range) }
-
-    func pieces(of text: String) -> [Piece] {
-        let all = text as NSString
-        var pieces: [Piece] = [], start = 0
-        for item in valid(in: all) {
-            if start < item.range.location { pieces.append(.text(all.substring(with: NSRange(location: start, length: item.range.location - start)))) }
-            pieces.append(.person(item.person))
-            start = NSMaxRange(item.range)
-        }
-        if start < all.length { pieces.append(.text(all.substring(from: start))) }
-        return pieces
-    }
-}
-
-/// Which mentions a text had, so undo and redo bring them back. A text that had different ones brings back none:
-/// nobody is told by mistake.
-struct MentionHistory {
-    static let limit = 500
-    private var known: [String: Mentions?] = [:]
-
-    mutating func remember(_ mentions: Mentions, for text: String) {
-        if known.count >= Self.limit, known[text] == nil { known = [:] }
-        if let old = known[text], old != mentions { known[text] = .some(nil) } else { known[text] = mentions }
-    }
-
-    func mentions(for text: String) -> Mentions? { known[text] ?? nil }
+    func people(in text: String) -> [(range: NSRange, person: Choice)] { valid(in: text as NSString).map { ($0.range, $0.person) } }
 }

@@ -222,10 +222,10 @@ import Testing
 
     /// What the text view tells while someone types, deletes or picks a name.
     private func replace(_ old: NSRange, with new: String, picking person: Choice? = nil) {
-        let text = (model.draft("AB-1") as NSString).replacingCharacters(in: old, with: new)
-        model.edited(old, length: (new as NSString).length, in: "AB-1")
-        model.setDraft(text, for: "AB-1")
-        if let person { model.mention(person, at: old.location, in: "AB-1") }
+        var draft = model.draft("AB-1")
+        draft.replace(old, with: new)
+        if let person { draft.mention(person, at: old.location) }
+        model.setDraft(draft, for: "AB-1")
     }
 
     private func sentLine() async throws -> [[String: Any]] {
@@ -241,11 +241,11 @@ import Testing
         replace(NSRange(location: 4, length: 0), with: "@김철 ", picking: Choice(id: "u2", name: "김철"))
         replace(NSRange(location: 0, length: 0), with: "👍 ")
         replace(NSRange(location: 11, length: 0), with: "@김철수")
-        #expect(model.mentionRanges("AB-1") == [NSRange(location: 3, length: 3), NSRange(location: 7, length: 3)])
+        #expect(model.draft("AB-1").mentionRanges == [NSRange(location: 3, length: 3), NSRange(location: 7, length: 3)])
         let line = try await sentLine()
         #expect(line.compactMap { ($0["attrs"] as? [String: String])?["id"] } == ["u1", "u2"])
         #expect(line.compactMap { $0["text"] as? String } == ["👍 ", " ", " @김철수"])
-        #expect(model.mentionRanges("AB-1").isEmpty)
+        #expect(model.draft("AB-1").mentionRanges.isEmpty)
     }
 
     @Test func aNameTypedAfterThePickedOneWasTakenOutMentionsNobody() async throws {
@@ -254,19 +254,6 @@ import Testing
         replace(NSRange(location: 0, length: 4), with: "")
         replace(NSRange(location: 0, length: 0), with: "@김철수")
         #expect(try await sentLine().compactMap { $0["type"] as? String } == ["text"])
-    }
-
-    @Test func undoBringsMentionsBackUnlessTheTextHadOthers() async {
-        await start([("a", "read")])
-        let all = NSRange(location: 0, length: 4)
-        model.rememberMentions("AB-1")
-        replace(NSRange(location: 0, length: 0), with: "@김철 ", picking: Choice(id: "u1", name: "김철")); model.rememberMentions("AB-1")
-        replace(all, with: ""); model.rememberMentions("AB-1")
-        replace(NSRange(location: 0, length: 0), with: "@김철 "); model.recallMentions("AB-1")
-        #expect(model.mentionRanges("AB-1") == [NSRange(location: 0, length: 3)])
-        replace(all, with: "@김철 ", picking: Choice(id: "u2", name: "김철")); model.rememberMentions("AB-1")
-        model.recallMentions("AB-1")
-        #expect(model.mentionRanges("AB-1").isEmpty)
     }
 
     @Test func aChangedNameMentionsNobody() async throws {

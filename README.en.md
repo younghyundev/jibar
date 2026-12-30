@@ -130,7 +130,9 @@ Profile pictures appear next to names in notifications, comments, assignee and r
 
 Comments appear in bubbles, with your own comments in blue. Comments brought in from Slack keep their line breaks, and if one was sent with an app such as Claude, the app name appears next to the author. Attachments appear as file names below the comment. Click a file to open it in Slack. A date separator appears when the date changes. Replies appear indented below the original comment. Hover over a comment and click **Reply** next to the name to reply. If Jira does not accept it as a reply, it is posted as a new comment and the app notifies you. To mention someone in a comment, type @ followed by their name and select them from the list. An @name not selected from the list is plain text. A name inserted as a mention appears in the accent color in the text field. Editing the name turns it into plain text.
 
-Hover over a comment to show the ⋯ button next to the name. The ⋯ menu on your own comments contains **Edit** and **Delete…**. You can edit comments in the app if they contain only text, line breaks, links showing their full address, and mentions. Links on other text require **Edit on the Web**. If a comment has formatting that would be lost when edited in the app, such as tables, images, or bold text, **Edit on the Web** appears instead. If the comment has changed elsewhere in the meantime, the app does not save it and notifies you. Deletion requires confirmation and cannot be undone.
+You can format comments as you type. Formatting appears immediately in the field and is posted as shown. At the start of a line, `- ` creates a bulleted list, `1. ` a numbered list, `> ` a quote, and `` ``` `` a code block. `**bold**`, `_italic_`, `~~strikethrough~~`, `` `code` ``, and `[text](https://address)` become formatted when you type the closing marker. In a list, use Tab and ⇧Tab to change the level, or press Return on an empty item to move it up a level, or to end the list at the top level. Press ⌘Z to undo an immediate conversion and keep the typed markers. Markers in pasted text do not change. Select text to show bold, italic, strikethrough, code, and link buttons above the field.
+
+Hover over a comment to show the ⋯ button next to the name. The ⋯ menu on your own comments contains **Edit** and **Delete…**. You can edit formatted comments in the app. If a comment contains content that would be lost when edited in the app, such as tables, images, headings, or text colors, **Edit on the Web** appears. If the comment has changed elsewhere in the meantime, the app does not save it and notifies you. Deletion requires confirmation and cannot be undone.
 
 ### Search and navigation
 
@@ -154,6 +156,8 @@ Use `⌘+`, `⌘-`, and `⌘0` to adjust the size of text and the ticket body. T
 - `⌘[`, `⌘]`: Go back and forward through previously viewed tickets
 - `⌘R`: Refresh the list and open ticket
 - `⌘↩`: Send a comment
+- `⌘B`, `⌘I`, `⌘K`, `⇧⌘S`, `⇧⌘M`: Bold, italic, link, strikethrough, and code in comments
+- `⇧⌘7`, `⇧⌘8`, `⇧⌘9`: Numbered list, bulleted list, and quote in comments
 - `⇧⌘C`: Copy the link to the open ticket. The link button in the toolbar does the same thing.
 
 ### Settings

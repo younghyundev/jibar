@@ -82,7 +82,7 @@ public struct Comment: Equatable, Sendable, Identifiable {
     /// As Jira wrote it, to tell whether the comment has changed since.
     var updated: String?
     /// For changing it here; nil when that would lose something.
-    public var draft: CommentDraft?
+    public var draft: Draft?
     /// Its text in one line; nil when it has none.
     public var excerpt: String?
     /// Whom it mentions: names by account.

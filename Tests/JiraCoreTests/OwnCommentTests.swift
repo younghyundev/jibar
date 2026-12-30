@@ -8,30 +8,34 @@ private func document(_ blocks: String) -> Any {
 private func paragraph(_ nodes: String) -> String { #"{"type":"paragraph","attrs":{"localId":"x"},"content":[\#(nodes)]}"# }
 private func text(_ text: String, marks: String = "[]") -> String { #"{"type":"text","text":"\#(text)","marks":\#(marks)}"# }
 
-@Suite struct CommentDraftTests {
+@Suite struct OwnDraftTests {
     @Test func whatTheFieldCanWriteComesBack() throws {
         let link = text("https://a.b/c", marks: #"[{"type":"link","attrs":{"href":"https://a.b/c"}}]"#)
         let mention = #"{"type":"mention","attrs":{"id":"u1","text":"@김철","accessLevel":"","localId":"y"}}"#
         let source = document([paragraph([mention, text(" 봐 "), text("주세요"), #"{"type":"hardBreak"}"#, link].joined(separator: ",")), paragraph(text("👍 끝")), paragraph("")].joined(separator: ","))
-        let draft = try #require(CommentDraft(document: source))
+        let draft = try #require(Draft(document: source))
         #expect(draft.text == "@김철 봐 주세요\nhttps://a.b/c\n\n👍 끝")
-        #expect(draft.mentions.ranges(in: draft.text) == [NSRange(location: 0, length: 3)])
+        #expect(draft.mentionRanges == [NSRange(location: 0, length: 3)])
     }
 
     @Test(arguments: [
-        paragraph(text("굵게", marks: #"[{"type":"strong"}]"#)),
-        paragraph(text("이름", marks: #"[{"type":"link","attrs":{"href":"https://a.b"}}]"#)),
+        paragraph(text("빨강", marks: ##"[{"type":"textColor","attrs":{"color":"#ff0000"}}]"##)), paragraph(text("밑줄", marks: #"[{"type":"underline"}]"#)),
+        #"{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"제목"}]}"#, #"{"type":"codeBlock","attrs":{"language":"swift"},"content":[{"type":"text","text":"a"}]}"#,
+        #"{"type":"orderedList","attrs":{"order":3},"content":[{"type":"listItem","content":[\#(paragraph(text("셋")))]}]}"#, #"{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"codeBlock","content":[{"type":"text","text":"a"}]}]}]}"#,
+        #"{"type":"bulletList","content":[{"type":"listItem","content":[\#(paragraph(text("가"))),\#(paragraph(text("나")))]}]}"#, #"{"type":"taskList","content":[]}"#,
+        #"{"type":"codeBlock","content":[{"type":"text","text":"a"}]},{"type":"codeBlock","content":[{"type":"text","text":"b"}]}"#, #"{"type":"paragraph","marks":[{"type":"alignment","attrs":{"align":"center"}}],"content":[\#(text("가"))]}"#,
         paragraph(text("가")) + "," + paragraph("") + "," + paragraph(text("나")), paragraph(""),
         paragraph(text("https://a.b", marks: #"[{"type":"link","attrs":{"href":"https://a.b","title":"제목"}}]"#)),
         paragraph(#"{"type":"mention","attrs":{"id":"u","text":"@봇","userType":"APP"}}"#),
         paragraph(text("https://a.b/plain")), paragraph(#"{"type":"emoji","attrs":{"text":"👍"}}"#),
-        paragraph(#"{"type":"hardBreak"},{"type":"hardBreak"},\#(text("x"))"#),
+        paragraph(#"{"type":"hardBreak"},{"type":"hardBreak"},\#(text("x"))"#), paragraph(text("가") + #",{"type":"hardBreak"}"#) + "," + paragraph(text("나")),
+        paragraph(text("가\\n\\n\\n나")),
         paragraph(text("앞")) + #",{"type":"bulletList","content":[]}"#, #"{"type":"mediaSingle"}"#, "",
     ]) func whatWouldBeLostIsNotOffered(_ blocks: String) {
-        #expect(CommentDraft(document: document(blocks)) == nil)
+        #expect(Draft(document: document(blocks)) == nil)
     }
 
-    @Test func noDocumentNoDraft() { #expect(CommentDraft(document: nil) == nil) }
+    @Test func noDocumentNoDraft() { #expect(Draft(document: nil) == nil) }
 }
 
 @MainActor @Suite struct OwnCommentTests {
@@ -98,7 +102,7 @@ private func text(_ text: String, marks: String = "[]") -> String { #"{"type":"t
         #expect(model.draft("AB-1") == "고침" && model.reply("AB-1") == nil)
         await model.sendComment(to: "AB-1")
         let sent = FakeTransport.body(try #require(transport.requests("PUT \(Self.path)/1").first))
-        #expect((sent["visibility"] as? [String: String])?["value"] == "팀" && CommentDraft(document: sent["body"])?.text == "고침")
+        #expect((sent["visibility"] as? [String: String])?["value"] == "팀" && Draft(document: sent["body"])?.text == "고침")
         #expect(model.editedComment("AB-1") == nil && model.draft("AB-1") == "쓰던 글" && model.reply("AB-1") != nil && model.open?.focus == "1")
         #expect(transport.requests("POST \(Self.path)").isEmpty)
     }
@@ -117,7 +121,7 @@ private func text(_ text: String, marks: String = "[]") -> String { #"{"type":"t
     @Test func aReplyIsSentWithoutVisibility() async throws {
         transport.on(Self.path + "/3", #"{"id":"3","updated":"t1","parentId":1,"visibility":{"type":"role"}}"#)
         transport.on("PUT \(Self.path)/3", "{}")
-        try await client(transport).updateComment("3", of: "AB-1", updated: "t1", text: "글", mentions: Mentions())
+        try await client(transport).updateComment("3", of: "AB-1", updated: "t1", draft: "글")
         #expect(FakeTransport.body(transport.requests("PUT \(Self.path)/3")[0])["visibility"] == nil)
     }
 
@@ -161,8 +165,8 @@ private func text(_ text: String, marks: String = "[]") -> String { #"{"type":"t
         model.startEdit(of: "1")
         model.setDraft("고침", for: "AB-1")
         transport.on(Self.path + "/1", #"{"id":"1","updated":"t2"}"#)
-        let bold = item("1", by: "me", paragraph(text("굵게", marks: #"[{"type":"strong"}]"#)))
-        transport.on(Self.path, #"{"total":1,"comments":[\#(bold)]}"#)
+        let lined = item("1", by: "me", #"{"type":"rule"}"#)
+        transport.on(Self.path, #"{"total":1,"comments":[\#(lined)]}"#)
         await model.sendComment(to: "AB-1")
         #expect(await waitUntil { model.open?.comments?.total == 1 })
         // What was written can still be reached to copy it, until it is given up.

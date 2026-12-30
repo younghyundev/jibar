@@ -13,6 +13,8 @@ struct IssueWebView: NSViewRepresentable {
     var assignees: [String: Assigned] = [:]
     /// Whom the page names, by account.
     var people: [String: Colleague] = [:]
+    /// How much of the view's lower end the comment field stands over.
+    var covered = 0.0
     /// Goes up when the page should go to `focus` again.
     var visits = 0
     let client: JiraClient
@@ -50,6 +52,7 @@ struct IssueWebView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         if view.pageZoom != zoom { view.pageZoom = zoom }
+        coordinator.makeRoom(in: view)
         guard coordinator.shown != page else { return coordinator.showLate(in: view) }
         coordinator.shown = page
         coordinator.recovery = PageRecovery()
@@ -70,6 +73,8 @@ struct IssueWebView: NSViewRepresentable {
         private var shownAssignees: [String: Assigned]?
         private var shownPeople: [String: Colleague]?
         private var shownVisits = 0
+        /// Nil until the page is there.
+        private var shownRoom: Double?
         /// The comment the page last went to.
         private var reached: String?
         private var images: [ObjectIdentifier: Task<Void, Never>] = [:]
@@ -93,7 +98,7 @@ struct IssueWebView: NSViewRepresentable {
 
         func load(in webView: WKWebView) {
             guard let shown, let parent else { return }
-            shownReactors = nil; shownChildren = nil; shownAssignees = nil; shownPeople = nil; shownVisits = parent.visits
+            shownReactors = nil; shownChildren = nil; shownAssignees = nil; shownPeople = nil; shownRoom = nil; shownVisits = parent.visits
             // In place of the note. A page that is there stays until the next one is.
             if cover?.isHidden == false { cover?.showProgress() }
             current = webView.loadHTMLString(shown.html, baseURL: parent.client.site.url)
@@ -151,6 +156,9 @@ struct IssueWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let shown, let parent, navigation === current else { return }
+            shownRoom = -1
+            // First, so that the page goes to a comment where it can be seen.
+            makeRoom(in: webView)
             let arguments: [String: Any] = ["bodies": shown.bodies, "focus": parent.focus ?? NSNull()]
             webView.callAsyncJavaScript(IssuePage.fillScript, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in
                 guard let self, navigation === current else { return }
@@ -161,6 +169,15 @@ struct IssueWebView: NSViewRepresentable {
                 if has(parent.focus) { reached = parent.focus }
                 showLate(in: webView)
             }
+        }
+
+        /// The page can be read to its end above the comment field.
+        func makeRoom(in webView: WKWebView) {
+            guard let known = shownRoom, let parent, webView.pageZoom > 0 else { return }
+            let room = parent.covered / webView.pageZoom
+            guard room != known else { return }
+            shownRoom = room
+            webView.callAsyncJavaScript(IssuePage.roomScript, arguments: ["room": room, "follows": known >= 0], in: nil, in: .defaultClient)
         }
 
         /// What came after the page, once that is filled.

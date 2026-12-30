@@ -99,7 +99,7 @@ public enum IssuePage {
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
         <section class="description">\(above(issue.details.parent, site: site))<h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
-        <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty\">\(localized("댓글이 없습니다."))</p>" : list)
+        <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty alone\">\(localized("아직 댓글이 없습니다."))</p>" : list)
         </body></html>
         """
         return Page(html: html, bodies: bodies)
@@ -312,6 +312,7 @@ public enum IssuePage {
     /// The page goes to the comment `focus` when that is new, or when `goes`. With `isLate` the issues below come apart, by `childrenScript`; those there stay until then.
     /// A comment of one's own flies up from the field below the page, where it was written. Those of others rise into their place.
     public static let updateScript = """
+    \(covering)
     \(moves)
     \(align)
     \(filling)
@@ -397,7 +398,7 @@ public enum IssuePage {
         const way = away.get(all.slice(0, all.indexOf(node)).findLast((other) => known.has(other.id))) ?? 0;
         node.animate({ opacity: [0, 1], transform: [`translateY(${way + 14}px)`, 'none'] }, { duration: 300, easing: curve }); continue;
       }
-      node.querySelector('.body').animate({ transform: [`translate(${field - place.left}px, ${innerHeight - place.top}px)`, 'none'] }, { duration: 400, easing: curve });
+      node.querySelector('.body').animate({ transform: [`translate(${field - place.left}px, ${innerHeight - covered() - place.top}px)`, 'none'] }, { duration: 400, easing: curve });
       // Over the comments it passes.
       node.querySelector('.main').animate({ zIndex: [1, 1] }, { duration: 400 });
       for (const part of node.querySelectorAll('.avatar, header')) part.animate({ opacity: [0, 1] }, { duration: 200, delay: 180, easing: 'ease-out', fill: 'backwards' });
@@ -446,6 +447,7 @@ public enum IssuePage {
     /// Run by the app with `people` and `words` on a filled page, again when more people are known. Under the pointer a name, picture or mention shows whose it is, and a link to an issue what that is about. The pointer can go on to the issue's card.
     /// The cards stand beside the body: `updateScript` changes only that. They are for the pointer alone; the links lead to the same.
     public static let peopleScript = """
+    \(covering)
     \(makeFace)
     globalThis.cardsOfPeople = people;
     if (document.getElementById('person-card')) return globalThis.cardsChanged?.();
@@ -472,8 +474,10 @@ public enum IssuePage {
       // A link may go on in the next line.
       const boxes = [...link.getClientRects()], box = boxes.find((box) => x >= box.left && x <= box.right) ?? boxes[0], gap = 6, edge = 8;
       if (!box) return;
-      const above = box.top - card.offsetHeight - gap, below = box.bottom + gap, last = innerHeight - card.offsetHeight - edge;
-      const top = prefersAbove ? (above >= edge ? above : below) : below <= last ? below : above >= edge ? above : Math.max(edge, last);
+      // Higher than the room over the comment field, it scrolls in itself.
+      card.style.maxHeight = innerHeight - covered() - 2 * edge + 'px';
+      const above = box.top - card.offsetHeight - gap, below = box.bottom + gap, last = innerHeight - covered() - card.offsetHeight - edge;
+      const top = prefersAbove ? (above >= edge ? above : Math.max(edge, Math.min(below, last))) : below <= last ? below : above >= edge ? above : Math.max(edge, last);
       card.style.left = Math.max(edge, Math.min(left(box), document.documentElement.clientWidth - card.offsetWidth - edge)) + 'px';
       card.style.top = top + 'px';
       card.classList.add('on');
@@ -502,6 +506,7 @@ public enum IssuePage {
     };
     // `waiting` is the name under the pointer whose card is due: it may have to come, or to change, when more is known.
     let shown = null, waiting = null;
+    globalThis.hideCards = hide;
     globalThis.cardsChanged = () => { if (waiting && waiting.link === over) show(waiting.link, waiting.x); };
     const show = (link, x) => {
       waiting = { link, x };
@@ -515,7 +520,8 @@ public enum IssuePage {
     document.addEventListener('mouseover', (event) => {
       // A link passed on the way here is over, too.
       if (pop.contains(event.target)) { clearTimeout(wait); over = null; return stay(); }
-      const link = event.target.closest?.('a[href]') ?? null, x = event.clientX;
+      // The page is told of the pointer over the comment field too.
+      const link = event.clientY <= innerHeight - covered() ? event.target.closest?.('a[href]') ?? null : null, x = event.clientX;
       if (link && link === over) return;
       leave();
       if (!link) return;
@@ -524,8 +530,18 @@ public enum IssuePage {
     });
     document.addEventListener('mouseout', (event) => { if (!event.relatedTarget) leave(); });
     // What is pressed on the card has to be there still when the button goes up.
-    for (const name of ['scroll', 'mousedown', 'keydown', 'blur']) addEventListener(name, (event) => { if (name === 'mousedown' ? !pop.contains(event.target) : name !== 'blur' || event.target === window) hide(); }, { capture: true, passive: true });
+    for (const name of ['scroll', 'mousedown', 'keydown', 'blur']) addEventListener(name, (event) => { if (name === 'mousedown' || name === 'scroll' ? !(event.target instanceof Node && pop.contains(event.target)) : name !== 'blur' || event.target === window) hide(); }, { capture: true, passive: true });
     """
+
+    /// Run by the app on a page with the height `room` of its lower end that the comment field stands over. With `follows` a page read to its end stays there, also a short one that is all in sight.
+    public static let roomScript = """
+    const root = document.documentElement, isAtEnd = follows && root.scrollHeight - innerHeight - scrollY < 40;
+    globalThis.hideCards?.();
+    root.style.setProperty('--covered', room + 'px');
+    if (isAtEnd) scrollTo(0, root.scrollHeight);
+    """
+
+    private static let covering = "const covered = () => parseFloat(document.documentElement.style.getPropertyValue('--covered')) || 0;"
 
     /// Run by the app to go to the comment `id` once more.
     public static let visitScript = """
@@ -631,7 +647,10 @@ public enum IssuePage {
     }
     @media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root { --text: #ffffff; --subtle: #e2e3e4; --subtlest: #cecfd2; --link: #cfe1fd; --border: #a9abaf; --grid: #a9abaf; } }
     @media (prefers-contrast: more) { :root { --edge: 0 0 0 1px var(--border); } }
-    body { font: 14px/22px ui-sans-serif, -apple-system, sans-serif; color: var(--text); background: var(--surface); margin: 0; padding: 20px 24px 32px; overflow-wrap: anywhere; word-break: keep-all; }
+    html { scroll-padding-bottom: var(--covered, 0px); }
+    /* Under the app's comment field. */
+    body::after { content: ""; position: fixed; z-index: 1; inset: auto 0 0; height: var(--covered, 0px); background: light-dark(#ffffff8c, #2a2a2d80); -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7); }
+    body { font: 14px/22px ui-sans-serif, -apple-system, sans-serif; color: var(--text); background: var(--surface); margin: 0; padding: 20px 24px calc(32px + var(--covered, 0px)); overflow-wrap: anywhere; word-break: keep-all; }
     a, a:visited { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
     strong, b { font-weight: 600; }
     p, ul, ol, blockquote, pre, .tasks, .panel, .decision, details, .files, .columns { margin: 8px 0 0; }
@@ -664,7 +683,7 @@ public enum IssuePage {
     a.person, a.person:visited { color: inherit; } a.face { flex: none; height: fit-content; border-radius: 50%; } a.face > * { display: block; } a.face:hover { text-decoration: none; }
     #person-card { position: fixed; z-index: 2; display: flex; align-items: center; gap: 10px; max-width: 280px; box-sizing: border-box; padding: 9px 14px 9px 9px; border-radius: 13px; background: var(--cell); color: var(--text); font: 600 14px/20px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 6px 20px #0000002e; pointer-events: none; visibility: hidden; opacity: 0; }
     #person-card.on { visibility: visible; opacity: 1; } #person-card .avatar { width: 40px; height: 40px; font-size: 16px; line-height: 40px; } #person-card span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #issue-card { position: fixed; z-index: 2; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 12px 14px; border-radius: 13px; background: var(--cell); color: var(--text); font: 13px/19px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 8px 24px #0000002e; visibility: hidden; opacity: 0; } #issue-card.on { visibility: visible; opacity: 1; }
+    #issue-card { position: fixed; z-index: 2; overflow-y: auto; overscroll-behavior: contain; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 12px 14px; border-radius: 13px; background: var(--cell); color: var(--text); font: 13px/19px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 8px 24px #0000002e; visibility: hidden; opacity: 0; } #issue-card.on { visibility: visible; opacity: 1; }
     #issue-card .tools { position: absolute; top: 6px; right: 6px; display: flex; } #issue-card .tool, #issue-card .tool:visited { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--subtle); display: grid; place-items: center; } #issue-card .tool:hover { background: var(--neutral); color: var(--text); } #issue-card .tool.done { color: var(--link); } #issue-card .tool .glyph { margin: 0; }
     #issue-card .over-title { margin: 0 62px 4px 0; font-size: 12px; line-height: 16px; color: var(--subtlest); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #issue-card .name { font-size: 15px; line-height: 21px; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } #issue-card .tools + .name { margin-right: 62px; }
     #issue-card .fact { display: flex; align-items: center; gap: 8px; margin-top: 8px; } #issue-card .key { font-size: 12px; color: var(--subtlest); font-variant-numeric: tabular-nums; } #issue-card .whose { display: flex; align-items: center; gap: 6px; min-width: 0; } #issue-card .whose .avatar { width: 20px; height: 20px; font-size: 10px; line-height: 20px; } #issue-card .whose span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #issue-card .due { margin-left: auto; flex: none; font-size: 12px; color: var(--subtlest); } #issue-card .late { color: var(--late); font-weight: 600; }
@@ -681,7 +700,7 @@ public enum IssuePage {
     .files { display: flex; flex-wrap: wrap; gap: 8px; } .files img { max-height: 160px; border-radius: 4px; } .file { border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; }
     img.icon { width: 16px; height: 16px; vertical-align: -3px; }
     .glyph { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-    .empty, time { color: var(--subtlest); }
+    .empty, time { color: var(--subtlest); } .empty.alone { margin: 0; padding: 28px 0 8px; text-align: center; color: var(--subtle); }
     .title { font-size: 22px; line-height: 30px; margin: 0 0 12px; text-wrap: pretty; }
     a.edit { display: flex; width: fit-content; align-items: center; gap: 4px; margin-top: 16px; font-size: 12px; line-height: 16px; color: var(--subtlest); clear: both; } .edit .glyph { width: 14px; height: 14px; }
     /* The issue this one belongs to, and the line from it to the title. */

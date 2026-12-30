@@ -55,4 +55,34 @@ import WebKit
         #expect(try await evaluate("document.querySelector('.comment .body').innerHTML", bodies: [html])
             == "<h3>제목</h3><table><tbody><tr><td colspan=\"2\">칸</td></tr></tbody></table><img src=\"jira-image://example.atlassian.net/images/a.png\" class=\"icon\">")
     }
+
+    /// The comment field stands over the page's end: it can be read above it, and a page at its end stays there.
+    @Test func makesRoomForTheCommentField() async throws {
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 600, height: 400)), loader = Loader()
+        view.navigationDelegate = loader
+        let issue = Issue(key: "AB-1", summary: "", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil,
+                          reporter: nil, updated: nil, description: .jira(String(repeating: "<p>설명</p>", count: 60)))
+        let page = IssuePage.page(issue: issue, comments: CommentPage(comments: [], total: 0), focus: nil, site: site)
+        #expect(page.html.contains("<p class=\"empty alone\">"))
+        await withCheckedContinuation { loader.done = $0; view.loadHTMLString(page.html, baseURL: site.url) }
+        _ = try await view.callAsyncJavaScript(IssuePage.fillScript, arguments: ["bodies": page.bodies, "focus": NSNull()], contentWorld: .defaultClient)
+        func room(_ height: Double, follows: Bool = true) async throws { _ = try await view.callAsyncJavaScript(IssuePage.roomScript, arguments: ["room": height, "follows": follows], contentWorld: .defaultClient) }
+        func number(_ expression: String) async throws -> Double { try #require(try await view.callAsyncJavaScript("return " + expression, contentWorld: .defaultClient) as? Double) }
+        let height = "document.documentElement.scrollHeight", left = height + " - innerHeight - scrollY"
+        let before = try await number(height)
+        try await room(80)
+        #expect(try await number(height) == before + 80)
+        #expect(try await number("scrollY") == 0)
+        _ = try await view.callAsyncJavaScript("scrollTo(0, \(height))", contentWorld: .defaultClient)
+        try await room(140)
+        #expect(try await number(left) < 2)
+        #expect(try await number("innerHeight - document.querySelector('.empty').getBoundingClientRect().bottom") >= 140)
+        // All in sight: its start is its end too. Only a page that has just come stays at its start.
+        _ = try await view.callAsyncJavaScript("for (const p of [...document.querySelectorAll('.body p')].slice(1)) p.remove(); scrollTo(0, 0)", contentWorld: .defaultClient)
+        try await room(60, follows: false)
+        #expect(try await number("scrollY") == 0)
+        #expect(try await number(height + " - innerHeight") < 40)
+        try await room(300)
+        #expect(try await number("innerHeight - document.querySelector('.empty').getBoundingClientRect().bottom") >= 300)
+    }
 }

@@ -236,10 +236,12 @@ public enum JiraDay {
     public static func date(_ text: String) -> Date? { formatter().date(from: text) }
     public static func text(_ date: Date) -> String { formatter().string(from: date) }
 
-    public static func long(_ date: Date) -> String { date.formatted(Date.FormatStyle(locale: AppLanguage.locale).year().month().day()) }
+    /// In the calendar Jira's days are in, whatever the Mac is set to.
+    public static var style: Date.FormatStyle { Date.FormatStyle(locale: AppLanguage.locale, calendar: MonthPage.calendar) }
+    public static func long(_ date: Date) -> String { date.formatted(style.year().month().day()) }
     /// Without the year in this year.
     public static func short(_ date: Date) -> String {
-        Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? date.formatted(Date.FormatStyle(locale: AppLanguage.locale).month().day()) : long(date)
+        MonthPage.calendar.isDate(date, equalTo: .now, toGranularity: .year) ? date.formatted(style.month().day()) : long(date)
     }
     static func shortTime(_ date: Date) -> String { short(date) + " " + date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: AppLanguage.locale)) }
 }

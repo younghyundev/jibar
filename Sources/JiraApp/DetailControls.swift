@@ -53,7 +53,7 @@ struct ControlStyle: ButtonStyle {
     }
 }
 
-/// A value, with the arrows of a pop-up button where it can be changed.
+/// A value, with the arrows of a pop-up button where a click opens a list.
 struct DetailValue: View {
     let text: String?
     /// Stands for a value that is not there: what a click does, if it does anything.
@@ -61,6 +61,7 @@ struct DetailValue: View {
     var person: Choice?
     var isPerson = false
     let canEdit: Bool
+    var hasArrows = true
     @AppStorage(Zoom.key) private var zoom = 1.0
 
     var body: some View {
@@ -69,7 +70,7 @@ struct DetailValue: View {
                 Image(systemName: "person.crop.circle.dashed").scaledFont(16).foregroundStyle(.secondary).accessibilityHidden(true)
             }
             Text(text ?? missing).lineLimit(1).truncationMode(.tail).foregroundStyle(text == nil ? .secondary : .primary)
-            if canEdit { ChangeMark() }
+            if canEdit, hasArrows { ChangeMark() }
         }
         .scaledFont(12).padding(.horizontal, canEdit ? 7 : 0).frame(minHeight: 24 * zoom)
     }

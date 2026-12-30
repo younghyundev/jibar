@@ -62,8 +62,13 @@
 "저장하는 중" = "Saving";
 "%@ 바꾸기" = "Change %@";
 "%@ (%@ 바꾸기)" = "%@ (change %@)";
-"날짜" = "Date";
 "지우기" = "Clear";
+"내일" = "Tomorrow";
+"다음 주 월요일" = "Next Monday";
+"이전 달" = "Previous Month";
+"다음 달" = "Next Month";
+"%@에 끝나는 내 티켓 %lld개" = "Your issues due %@: %lld";
+"내 티켓 %lld개" = "your issues: %lld";
 "이름" = "Name";
 "담당자 없음" = "Unassigned";
 "새 레이블 「%@」 붙이기" = "Add new label “%@”";
@@ -80,7 +85,7 @@
 "Git 레포가 모인 폴더를 고르면, 최근에 쓴 브랜치의 티켓이 서치바 맨 위에 나옵니다. 고르지 않으면 진행 중인 내 작업이 나옵니다." = "Choose the folder that holds your Git repositories, and tickets from your recent branches appear at the top of the search bar. Otherwise, your tickets in progress appear there.";
 "설명이 없습니다." = "No description.";
 "웹에서 본문 수정" = "Edit description on the web";
-"댓글이 없습니다." = "No comments yet.";
+"아직 댓글이 없습니다." = "No comments yet.";
 "수정됨" = "Edited";
 "더 보기" = "More";
 "답글" = "Reply";

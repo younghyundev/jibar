@@ -178,6 +178,9 @@ struct DetailView: View {
     @AppStorage(Zoom.key) private var zoom = 1.0
     @AppStorage(DetailsPanel.shownKey) private var showsDetails = true
     @State private var width = CGFloat.infinity
+    /// Of the comment field, which stands over the text.
+    @State private var fieldHeight = 0.0
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
     private var isNarrow: Bool { width < panelWidth + 320 }
     @State private var showsInstead = false
     private var panelWidth: CGFloat { 280 * max(1, zoom) }
@@ -258,23 +261,31 @@ struct DetailView: View {
                     if session.finder.isShown { FindBar(finder: session.finder) }
                     // An epic's are looked for apart and come later.
                     let children = open.children ?? [], isLate = issue.details.hasChildrenElsewhere
-                    IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site),
-                                 focus: open.focus, reactors: open.reactors,
-                                 children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, visits: model.visits, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
-                                 menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
-                        switch action {
-                        case .reply(let id): model.startReply(to: id)
-                        case .react(let id), .editOnWeb(let id): openInBrowser(client.site.issueURL(issue.key).appending(queryItems: [URLQueryItem(name: "focusedCommentId", value: id)]))
-                        case .edit(let id): model.startEdit(of: id)
-                        case .delete(let id): if model.canDelete(id) { doomed = id }
-                        case .showOnWeb: openInBrowser(client.site.issueURL(issue.key))
-                        case .person(let id): model.showProfile(of: id)
-                        case .menu, .showAll: break
+                    ZStack(alignment: .bottom) {
+                        IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site),
+                                     focus: open.focus, reactors: open.reactors,
+                                     children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, covered: fieldHeight, visits: model.visits, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
+                                     menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
+                            switch action {
+                            case .reply(let id): model.startReply(to: id)
+                            case .react(let id), .editOnWeb(let id): openInBrowser(client.site.issueURL(issue.key).appending(queryItems: [URLQueryItem(name: "focusedCommentId", value: id)]))
+                            case .edit(let id): model.startEdit(of: id)
+                            case .delete(let id): if model.canDelete(id) { doomed = id }
+                            case .showOnWeb: openInBrowser(client.site.issueURL(issue.key))
+                            case .person(let id): model.showProfile(of: id)
+                            case .menu, .showAll: break
+                            }
+                        } preview: { await model.preview(of: $0) }
+                        .id(issue.key)
+                        VStack(spacing: 0) {
+                            Divider()
+                            Composer(model: model, key: open.link.key).id("\(open.link.key) \(model.editedComment(open.link.key) ?? "")")
                         }
-                    } preview: { await model.preview(of: $0) }
-                    .id(issue.key)
-                    Divider()
-                    Composer(model: model, key: open.link.key).id("\(open.link.key) \(model.editedComment(open.link.key) ?? "")")
+                        // The page blurs what passes behind it. Denser while a comment is written, and opaque with less transparency in the system's settings.
+                        .background(Color(nsColor: .textBackgroundColor).opacity(isOpaque ? 1 : fieldHeight > 90 * max(1, zoom) ? 0.5 : 0))
+                        .background { ClickStop() }
+                        .onGeometryChange(for: Double.self) { $0.size.height } action: { fieldHeight = $0 }
+                    }
                 } else if let error = open.error {
                     ContentUnavailableView {
                         Label("이슈를 열 수 없습니다", systemImage: "exclamationmark.triangle")
@@ -300,6 +311,12 @@ struct DetailView: View {
             }
         }
     }
+}
+
+/// Takes the clicks beside the controls over it, of either button, which the web page below would get.
+private struct ClickStop: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 struct NoteBar: View {

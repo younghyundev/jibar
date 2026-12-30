@@ -80,9 +80,13 @@ struct DetailsPanel: View {
         return VStack(alignment: .leading, spacing: 4) {
             DetailName(name)
             PickerButton(name: name, value: date.map(JiraDay.long) ?? day, canEdit: canEdit) {
-                DetailValue(text: text, missing: canEdit ? localized("날짜 추가") : localized("없음"), canEdit: canEdit)
+                DetailValue(text: text, missing: canEdit ? localized("날짜 추가") : localized("없음"), canEdit: canEdit, hasArrows: false)
             } content: { close in
-                DayPicker(day: date ?? .now, canClear: day != nil) { close(); save($0) }
+                DayPicker(day: date, canClear: day != nil, dues: MonthPage.dues(model.work ?? [], except: issue.key)) { chosen in
+                    close()
+                    if let text = chosen.map(JiraDay.text), text != day { save(text) } else if chosen == nil { save(nil) }
+                }
+                .task { if model.work == nil { await model.refreshWork() } }
             }
         }
     }
@@ -251,24 +255,6 @@ private struct PickerButton<Label: View, Content: View>: View {
         } else {
             label.help(value ?? "").spoken(name, value)
         }
-    }
-}
-
-private struct DayPicker: View {
-    @State var day: Date
-    let canClear: Bool
-    let save: (String?) -> Void
-
-    var body: some View {
-        VStack(spacing: 12) {
-            DatePicker("날짜", selection: $day, displayedComponents: .date).datePickerStyle(.graphical).labelsHidden()
-            HStack {
-                if canClear { Button("지우기") { save(nil) } }
-                Spacer()
-                Button("저장") { save(JiraDay.text(day)) }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .environment(\.locale, AppLanguage.locale).padding(16).fixedSize()
     }
 }
 

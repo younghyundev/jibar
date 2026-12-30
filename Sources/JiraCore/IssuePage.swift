@@ -455,7 +455,9 @@ public enum IssuePage {
       const own = /^jira-app:[^/]+\\/person\\/(.+)$/.exec(link.getAttribute('href'))?.[1];
       if (own) return own;
       const url = URL.parse ? URL.parse(link.href) : null;
-      return url?.host === location.host && url.pathname === '/secure/ViewProfile.jspa' ? url.searchParams.get('accountId') : null;
+      if (url?.origin !== location.origin) return null;
+      if (url.pathname === '/secure/ViewProfile.jspa') return url.searchParams.get('accountId');
+      try { return /^\\/jira\\/people\\/(?=[^/]*[0-9])([A-Za-z0-9:_-]{16,128})\\/?$/.exec(decodeURIComponent(url.pathname))?.[1] ?? null; } catch { return null; }
     };
     const issueOf = (link) => link.host === location.host && link.pathname.startsWith('/browse/') && !pop.contains(link);
     let over = null, wait = 0, going = 0;

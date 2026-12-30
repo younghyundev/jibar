@@ -275,7 +275,7 @@ public struct JiraClient: Sendable {
                      description: .make(document: (object["fields"] as? [String: Any])?["description"],
                                         rendered: reply.renderedFields?.description, site: site, inSections: true),
                      details: Details(issue: object), id: object["id"] as? String,
-                     mentions: (object["fields"] as? [String: Any])?["description"].map { ADF.mentions($0) } ?? [:])
+                     mentions: (object["fields"] as? [String: Any])?["description"].map { ADF.mentions($0, site: site) } ?? [:])
     }
 
     /// Who reacted to which of these comments of one issue. Atlassian is still trying this query out, so it may go away.
@@ -320,7 +320,7 @@ public struct JiraClient: Sendable {
                     body: .make(document: object["body"], rendered: item.renderedBody, site: site),
                     parentID: Self.parentID(object), authorID: (object["author"] as? [String: Any])?["accountId"] as? String,
                     updated: item.updated, draft: CommentDraft(document: object["body"]),
-                    excerpt: object["body"].flatMap { ADF.line($0) } ?? HTML.line(item.renderedBody ?? ""), mentions: object["body"].map { ADF.mentions($0) } ?? [:])
+                    excerpt: object["body"].flatMap { ADF.line($0) } ?? HTML.line(item.renderedBody ?? ""), mentions: object["body"].map { ADF.mentions($0, site: site) } ?? [:])
         }
         return CommentPage(comments: comments.reversed(), total: reply.total)
     }

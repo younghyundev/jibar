@@ -140,6 +140,8 @@ public final class AppModel {
     /// Accounts Jira doesn't know, or not any more.
     @ObservationIgnored private var unknown: Set<String> = []
     @ObservationIgnored private var naming: Task<Void, Never>?
+    /// Whom `naming` asks for.
+    @ObservationIgnored private var beingNamed: Set<String> = []
     @ObservationIgnored private var previews: [String: (date: Date, preview: IssuePreview?)] = [:]
     /// Those on their way: the pointer may come back before the answer does.
     @ObservationIgnored private var previewing: [String: Task<IssuePreview?, Never>] = [:]
@@ -840,7 +842,9 @@ public final class AppModel {
         let missing = mentioned.keys.filter { lookedUp[$0] == nil && !unknown.contains($0) && known[$0]?.avatar == nil }.sorted()
         guard !missing.isEmpty else { return }
         naming?.cancel()
+        beingNamed = Set(missing)
         naming = Task {
+            defer { if !Task.isCancelled { beingNamed = [] } }
             do {
                 let found = try await client.colleagues(missing)
                 guard !Task.isCancelled, session == self.session else { return }
@@ -854,7 +858,8 @@ public final class AppModel {
     public func showProfile(of id: String) {
         guard client != nil, open?.issue != nil, Colleague.isAccount(id) else { return }
         profiling?.cancel()
-        profile = Profile(person: people[id] ?? lookedUp[id] ?? Colleague(id: id, name: ""), work: profile?.person.id == id ? profile?.work : nil)
+        let person = people[id] ?? lookedUp[id] ?? Colleague(id: id, name: "")
+        profile = Profile(person: person, work: profile?.person.id == id ? profile?.work : nil, isNaming: person.name.isEmpty && !unknown.contains(id) && quietUntil <= .now)
         profiling = Task {
             async let named: Void = nameProfile(id), looked: Void = lookAtWork(of: id)
             _ = await (named, looked)
@@ -870,7 +875,10 @@ public final class AppModel {
 
     /// Without a name the picture's place and the issues are there still.
     private func nameProfile(_ id: String) async {
-        guard profile?.person.name.isEmpty == true, !unknown.contains(id), quietUntil <= .now, let client else { return }
+        defer { if !Task.isCancelled, profile?.person.id == id { profile?.isNaming = false } }
+        // They may be asked for already, with the others the issue mentions.
+        if profile?.person.name.isEmpty == true, beingNamed.contains(id) { await naming?.value }
+        guard !Task.isCancelled, profile?.person.id == id, profile?.person.name.isEmpty == true, !unknown.contains(id), quietUntil <= .now, let client else { return }
         let session = session
         do {
             let found = try await client.colleagues([id])

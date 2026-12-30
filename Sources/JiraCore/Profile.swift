@@ -21,6 +21,8 @@ public struct Profile: Equatable, Sendable {
     /// Their issues that aren't done, lately changed ones first. Nil until they are known.
     public internal(set) var work: [Hit]?
     public internal(set) var error: String?
+    /// The name isn't known yet, but may come.
+    public internal(set) var isNaming = false
 
     /// Without the issue `key`: the most urgent first, those that have no day last. Within these the order stays.
     public func others(than key: String) -> [Hit] {
@@ -42,11 +44,14 @@ extension Site {
     /// Their page on the web.
     public func profileURL(_ account: String) -> URL { url.appending(path: "jira/people/\(account)") }
 
-    /// Whom a link of this site is about, as Jira's own HTML has them for a mention.
+    /// Whom a link of this site is about: Jira's own HTML has one for a mention, and comments that come from Slack have their page on the web.
     public func account(_ url: URL) -> String? {
-        guard url.scheme == "https", url.host()?.lowercased() == host, url.path() == "/secure/ViewProfile.jspa",
-              let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "accountId" })?.value,
-              Colleague.isAccount(id) else { return nil }
-        return id
+        guard url.scheme?.lowercased() == "https", url.host()?.lowercased() == host, (url.port ?? 443) == 443 else { return nil }
+        let path = url.path(percentEncoded: false)
+        let id = path == "/secure/ViewProfile.jspa"
+            ? URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "accountId" }?.value
+            // Accounts are long and have a digit; "search" and the like are pages of their own. The same as in `IssuePage.peopleScript`.
+            : path.wholeMatch(of: /\/jira\/people\/(?=[^\/]*[0-9])([A-Za-z0-9:_-]{16,128})\/?/).map { String($0.output.1) }
+        return id.flatMap { Colleague.isAccount($0) ? $0 : nil }
     }
 }

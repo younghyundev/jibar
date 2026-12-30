@@ -178,7 +178,7 @@ import WebKit
 
     @Test func aCardShowsWhoseNameItIs() async throws {
         // A text can have a panel for a tip.
-        let mention = #"<p><a href="https://example.atlassian.net/secure/ViewProfile.jspa?accountId=c">@최바다</a> <a href="https://example.atlassian.net/browse/AB-2">AB-2</a></p>"#
+        let mention = #"<p><a href="https://example.atlassian.net/secure/ViewProfile.jspa?accountId=c">@최바다</a> <a href="https://example.atlassian.net/browse/AB-2">AB-2</a> <i><a href="https://example.atlassian.net/jira/people/712020%3A0a1b2c3d-0000-4000-8000-00000000000d">@다른 이름</a></i> <s><a href="http://example.atlassian.net/jira/people/712020:0a1b2c3d-0000-4000-8000-00000000000d">@정노을</a></s> <u><a href="https://example.atlassian.net/jira/people/%73earch">사람</a></u></p>"#
         let comments = [Comment(id: "1", author: "박가람", created: nil, edited: false, body: .jira(mention), authorID: "p"), Comment(id: "2", author: "아무개", created: nil, edited: false, body: .jira("글"))]
         let issue = Issue(key: "AB-1", summary: "", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil, reporter: nil, updated: nil, description: RichText(html: "<div class=\"panel tip\">팁</div>", isBuilt: true))
         let page = IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: 2), focus: nil, site: site)
@@ -189,8 +189,8 @@ import WebKit
         await withCheckedContinuation { loader.done = $0; view.loadHTMLString(page.html, baseURL: site.url) }
         func run(_ script: String, _ arguments: [String: Any] = [:]) async throws -> String? { try await view.callAsyncJavaScript(script, arguments: arguments, contentWorld: .defaultClient) as? String }
         _ = try await run(IssuePage.fillScript, ["bodies": page.bodies, "focus": NSNull()])
-        let people = IssuePage.cards(of: ["p": Colleague(id: "p", name: "박가람"), "c": Colleague(id: "c", name: "최바다"), "x": Colleague(id: "x", name: "")])
-        #expect(people.keys.sorted() == ["c", "p"])
+        let people = IssuePage.cards(of: ["p": Colleague(id: "p", name: "박가람"), "c": Colleague(id: "c", name: "최바다"), "712020:0a1b2c3d-0000-4000-8000-00000000000d": Colleague(id: "712020:0a1b2c3d-0000-4000-8000-00000000000d", name: "정노을"), "search": Colleague(id: "search", name: "아무개"), "x": Colleague(id: "x", name: "")])
+        #expect(people.keys.sorted() == ["712020:0a1b2c3d-0000-4000-8000-00000000000d", "c", "p", "search"])
         for _ in 0..<2 { _ = try await run(IssuePage.peopleScript, ["people": people, "words": IssuePage.cardWords]) }
         func card(over selector: String) async throws -> String? {
             try await run("""
@@ -203,6 +203,9 @@ import WebKit
         #expect(try await card(over: "a.face") == "1,박가람,true")
         #expect(try await card(over: "a.person") == "1,박가람,true")
         #expect(try await card(over: ".body a") == "1,최바다,true")
+        #expect(try await card(over: ".body i a") == "1,정노을,true")
+        // What a click wouldn't take there has no card either.
+        for other in [".body s a", ".body u a"] { #expect(try await card(over: other)?.hasPrefix("1,-") == true) }
         #expect(try await card(over: ".body a + a")?.hasPrefix("1,-") == true)
         #expect(try await run("return getComputedStyle(document.querySelector('.panel.tip')).visibility") == "visible")
         // As round as those that lead nowhere.
@@ -218,9 +221,54 @@ import WebKit
         #expect(try await run("return document.querySelector('#person-card.on')?.lastChild.textContent ?? '-'") == "박가람")
         // The focus of something on the page going elsewhere isn't the window's.
         #expect(try await run("const link = document.querySelector('.body a'); link.focus(); link.blur(); return String(document.getElementById('person-card').classList.contains('on'))") == "true")
+        _ = try await run(IssuePage.peopleScript, ["people": people.filter { $0.key == "p" }, "words": IssuePage.cardWords]); _ = try await run("dispatchEvent(new Event('scroll')); return ''")
+        #expect(try await card(over: ".body i a")?.hasPrefix("1,-") == true)
+        _ = try await run(IssuePage.peopleScript, ["people": people, "words": IssuePage.cardWords])
+        #expect(try await run("return document.querySelector('#person-card.on')?.lastChild.textContent ?? '-'") == "정노을")
         // Scrolling lets it go.
         _ = try await card(over: "a.person")
         #expect(try await run("dispatchEvent(new Event('scroll')); return String(document.getElementById('person-card').classList.contains('on'))") == "false")
+    }
+
+    /// Comments that come from Slack have a link to the person's page instead of a mention.
+    @Test func aLinkToSomeonesPageIsAMention() throws {
+        func document(_ text: String, _ address: String) -> [String: Any] {
+            ["type": "doc", "content": [["type": "paragraph", "content": [["type": "text", "text": text, "marks": [["type": "link", "attrs": ["href": address]]]]]]]]
+        }
+        let page = "https://example.atlassian.net/jira/people/712020:0a1b2c3d-0000-4000-8000-00000000000d"
+        for address in [page, page + "/", page + "?ref=x", "https://EXAMPLE.atlassian.net/jira/people/712020%3A0a1b2c3d-0000-4000-8000-00000000000d"] {
+            let link = try #require(RichText.make(document: document("@최바다", address), rendered: nil, site: site).html.firstMatch(of: /<a class="mention" href="([^"]+)">@최바다<\/a>/), "\(address)")
+            #expect(IssuePage.action(URL(string: String(link.1))!) == .person("712020:0a1b2c3d-0000-4000-8000-00000000000d"))
+            // The words may be someone else's name.
+            #expect(ADF.mentions(document("@최바다", address), site: site) == ["712020:0a1b2c3d-0000-4000-8000-00000000000d": ""])
+        }
+        // Under other words it leads there too.
+        let other = RichText.make(document: document(page, page), rendered: nil, site: site).html
+        #expect(other.contains("person/712020:0a1b2c3d-0000-4000-8000-00000000000d\">https://") && !other.contains("class=\"mention\""))
+        for address in ["https://evil.com/jira/people/712020:0a1b2c3d-0000-4000-8000-00000000000d", "https://example.atlassian.net/jira/people", "https://example.atlassian.net/jira/people/a/b", "\(page)%22", "\(page)/settings", "https://example.atlassian.net/jira/people/123", "https://example.atlassian.net/jira/people/%73earch-for-people", "http://example.atlassian.net/jira/people/712020:0a1b2c3d-0000-4000-8000-00000000000d", "https://example.atlassian.net:8443/jira/people/712020:0a1b2c3d-0000-4000-8000-00000000000d", "https://example.atlassian.net/jira/people/search", "https://example.atlassian.net/jira/people/me"] {
+            #expect(ADF.mentions(document("@x", address), site: site).isEmpty && !RichText.make(document: document("@x", address), rendered: nil, site: site).html.contains("mention"), "\(address)")
+        }
+        // Being named in a link isn't being mentioned in Jira.
+        #expect(ADF.mentioned(document("@최바다", page)).isEmpty)
+    }
+
+    /// A link from Slack has no name to trust, so the name comes later.
+    @Test func aNameThatComesLaterIsWaitedFor() async {
+        let id = "712020:0a1b2c3d-0000-4000-8000-00000000000d", link = #"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"@다른 이름","marks":[{"type":"link","attrs":{"href":"https://example.atlassian.net/jira/people/\#(id)"}}]}]}]}"#
+        transport.on(search, #"{"issues":[]}"#)
+        transport.on(bulk) { _ in Thread.sleep(forTimeInterval: 0.2); return (200, #"{"values":[{"accountId":"\#(id)","displayName":"정노을"}]}"#) }
+        transport.on("/rest/api/3/issue/AB-9", issueJSON); transport.on("/rest/api/3/issue/AB-9/comment", #"{"total":1,"comments":[{"id":"1","author":{"accountId":"l","displayName":"이하늘"},"body":\#(link)}]}"#)
+        model.connect(client(transport)); model.openIssue(IssueLink(key: "AB-9"))
+        #expect(await waitUntil { model.open?.isLoading == false })
+        model.showProfile(of: id)
+        #expect(model.profile?.person.name == "" && model.profile?.isNaming == true)
+        #expect(await waitUntil { model.profile?.isNaming == false } && model.profile?.person.name == "정노을")
+        #expect(transport.requests(bulk).count == 1)
+        // Who isn't there is told at once the next time.
+        transport.on(bulk, #"{"values":[]}"#); model.showProfile(of: "712020:e")
+        #expect(model.profile?.isNaming == true); #expect(await waitUntil { model.profile?.isNaming == false } && model.profile?.person.name == "")
+        model.showProfile(of: "712020:e")
+        #expect(model.profile?.isNaming == false)
     }
 
     @Test func aMentionLeadsToThePerson() throws {

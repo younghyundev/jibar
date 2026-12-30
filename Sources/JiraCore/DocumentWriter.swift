@@ -181,7 +181,11 @@ struct DocumentWriter {
             case "underline": return "<u>\(inner)</u>"
             case "code": return "<code>\(inner)</code>"
             case "subsup": return attrs["type"] as? String == "sub" ? "<sub>\(inner)</sub>" : "<sup>\(inner)</sup>"
-            case "link": return Self.webAddress(attrs["href"] as? String ?? "").map { "<a href=\"\($0)\">\(inner)</a>" } ?? inner
+            case "link":
+                let account = (attrs["href"] as? String).flatMap(URL.init(string:)).flatMap(site.account)
+                // From Slack a mention comes as a link.
+                if let address = IssuePage.link(to: account) { return "<a\((node["text"] as? String)?.hasPrefix("@") == true ? " class=\"mention\"" : "") href=\"\(address)\">\(inner)</a>" }
+                return Self.webAddress(attrs["href"] as? String ?? "").map { "<a href=\"\($0)\">\(inner)</a>" } ?? inner
             case "textColor": return Self.color(attrs["color"]).map { "<span style=\"color:light-dark(\($0),color-mix(in srgb,\($0) 55%,white))\">\(inner)</span>" } ?? inner
             case "backgroundColor": return Self.color(attrs["color"]).map { "<span style=\"background:\(Self.tint($0))\">\(inner)</span>" } ?? inner
             default: return inner

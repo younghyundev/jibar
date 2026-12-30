@@ -74,14 +74,19 @@ public enum ADF {
 
     static func mentioned(_ value: Any) -> Set<String> { Set(mentions(value).keys) }
 
-    /// The accounts a document mentions, with the names it has for them. A name may be empty.
-    static func mentions(_ value: Any, depth: Int = 0) -> [String: String] {
+    /// The accounts a document mentions, with the names it has for them. A name may be empty. With a site, links to someone's page there count too.
+    static func mentions(_ value: Any, site: Site? = nil, depth: Int = 0) -> [String: String] {
         guard depth < 24, let node = value as? [String: Any] else { return [:] }
         if node["type"] as? String == "mention", let attributes = node["attrs"] as? [String: Any], let id = attributes["id"] as? String {
             let text = (attributes["text"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             return [id: text.hasPrefix("@") ? String(text.dropFirst()) : text]
         }
-        return (node["content"] as? [Any] ?? []).reduce(into: [:]) { $0.merge(mentions($1, depth: depth + 1)) { $0.isEmpty ? $1 : $0 } }
+        if let site, let marks = node["marks"] as? [[String: Any]] {
+            let links = marks.lazy.filter { $0["type"] as? String == "link" }.compactMap { ($0["attrs"] as? [String: Any])?["href"] as? String }
+            // Anyone can put any words on a link: the name has to come from Jira.
+            if let id = links.compactMap(URL.init(string:)).compactMap(site.account).first { return [id: ""] }
+        }
+        return (node["content"] as? [Any] ?? []).reduce(into: [:]) { $0.merge(mentions($1, site: site, depth: depth + 1)) { $0.isEmpty ? $1 : $0 } }
     }
 
     /// Text nested deeper than people nest it is left out, so a crafted document can't exhaust the stack.

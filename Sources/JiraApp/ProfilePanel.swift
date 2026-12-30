@@ -40,7 +40,7 @@ struct ProfilePanel: View {
     private var head: some View {
         VStack(spacing: 8) {
             Avatar(name: profile.person.name, url: profile.person.avatar.map(AvatarURL.large), small: profile.person.avatar, size: 72)
-            Text(profile.person.name.isEmpty ? localized("알 수 없는 사용자") : profile.person.name).scaledFont(16, .semibold).multilineTextAlignment(.center).textSelection(.enabled).accessibilityAddTraits(.isHeader)
+            Text(profile.person.name.isEmpty ? localized("알 수 없는 사용자") : profile.person.name).redacted(reason: profile.isNaming ? .placeholder : []).scaledFont(16, .semibold).multilineTextAlignment(.center).textSelection(.enabled).accessibilityAddTraits(.isHeader)
         }
         .frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 4)
     }

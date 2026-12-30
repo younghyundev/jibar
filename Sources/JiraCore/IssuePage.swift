@@ -77,11 +77,14 @@ public enum IssuePage {
         }
         func article(_ comment: Comment) -> String {
             let more = HTML.escape(localized("더 보기"))
+            let slack = comment.body.slack
+            let app = slack.app.map { $0.isEmpty ? localized("앱") : $0 }.map { "<span class=\"via\" title=\"\(HTML.escape(slack.app == "" ? localized("앱으로 보냄") : localized("\($0) 앱으로 보냄")))\">\(HTML.escape($0))</span>" } ?? ""
+            let files = slack.files.map { "<a class=\"sent-file\" href=\"\(HTML.escape($0.address))\">\(clipIcon)<span>\(HTML.escape($0.name))</span><small>\(HTML.escape(localized("Slack에서 열기")))</small></a>" }.joined()
             let id = HTML.escape(comment.id), isMine = me != nil && comment.authorID == me
             return """
             <article id="comment-\(id)" class="comment\(comment.id == focus ? " focus" : "")\(isMine ? " mine" : "")">\(avatar(comment))<div class="main">
-            <header><b>\(name(comment))</b>\(time(comment))<span class="acts"><a href="\(actionPrefix)reply/\(id)">\(replyIcon)\(localized("답글"))</a><a class="more" href="\(actionPrefix)menu/\(id)" title="\(more)" aria-label="\(more)">\(moreIcon)</a></span></header>
-            \(body(comment.body))
+            <header><b>\(name(comment))</b>\(app)\(time(comment))<span class="acts"><a href="\(actionPrefix)reply/\(id)">\(replyIcon)\(localized("답글"))</a><a class="more" href="\(actionPrefix)menu/\(id)" title="\(more)" aria-label="\(more)">\(moreIcon)</a></span></header>
+            \(comment.body.html.isEmpty && !files.isEmpty ? "" : body(comment.body))\(files)
             </div></article>
             """
         }
@@ -380,7 +383,7 @@ public enum IssuePage {
 
     // An older one can come into the page above those known, when one of them is gone. That isn't news.
     const all = comments(), first = all.findIndex((node) => known.has(node.id)), fresh = all.filter((node, index) => index > first && !known.has(node.id));
-    const goal = focus && document.getElementById('comment-' + focus), isSent = !!goal && fresh.includes(goal), anchor = seen.map((id) => document.getElementById(id)).find(Boolean);
+    const goal = focus && document.getElementById('comment-' + focus), isSent = !!goal && fresh.includes(goal) && !!goal.querySelector('.body'), anchor = seen.map((id) => document.getElementById(id)).find(Boolean);
     if (goal && (goes || isSent)) goal.scrollIntoView({ block: 'center' }); else {
       if (anchor) scrollBy(0, top(anchor) - before.get(anchor.id)); else if (read.length && !section.isConnected) {
         const there = blocks(later), found = read.find(([name]) => there.has(name));
@@ -624,6 +627,7 @@ public enum IssuePage {
 
     private static func icon(_ shape: String) -> String { "<svg class=\"glyph\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">\(shape)</svg>" }
     private static let replyIcon = icon("<path d=\"M6.5 3.5 3 7l3.5 3.5M3.5 7H9a4 4 0 0 1 4 4v1.5\"/>")
+    private static let clipIcon = icon("<path d=\"m12.8 7.6-5 5a3 3 0 0 1-4.3-4.3l5.3-5.3a2 2 0 0 1 2.9 2.9l-5.3 5.2a1 1 0 0 1-1.4-1.4l4.8-4.8\"/>")
     private static let moreIcon = icon("<path d=\"M3.5 8h.01M8 8h.01M12.5 8h.01\" stroke-width=\"2.4\"/>")
     private static let openIcon = icon("<path d=\"M6.5 3.5h-3v9h9v-3M9 3.5h3.5V7M12.2 3.8 7.5 8.5\"/>")
     private static let copyIcon = icon("<path d=\"M6.8 9.2a2.4 2.4 0 0 0 3.4 0l2-2a2.4 2.4 0 0 0-3.4-3.4l-.7.7M9.2 6.8a2.4 2.4 0 0 0-3.4 0l-2 2a2.4 2.4 0 0 0 3.4 3.4l.7-.7\"/>")
@@ -764,6 +768,12 @@ public enum IssuePage {
         .main header { height: auto; flex-wrap: wrap; } .main header b { flex: 1 1 0; } .main header time { order: 1; flex: 1 0 100%; white-space: normal; }
         .acts a { font-size: 0; gap: 0; padding: 0 2px; } .replies { margin-left: 16px; }
     }
+    /* Text from Slack has its line breaks and indents inside it. */
+    .lines { white-space: pre-wrap; }
+    /* What Slack added to a comment: the app it was written with, and its files. */
+    .via { flex: 0 1 auto; min-width: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 500; line-height: 18px; color: var(--subtle); background: var(--neutral); }
+    .sent-file { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: fit-content; max-width: 100%; margin-top: 6px; padding: 7px 10px; border-radius: 9px; font-size: 13px; line-height: 18px; box-shadow: inset 0 0 0 1px var(--border); } .sent-file, .sent-file:visited { color: var(--text); } .sent-file:hover { background: var(--neutral); text-decoration: none; }
+    .sent-file .glyph { color: var(--subtle); } .sent-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sent-file small { flex: none; margin-left: 12px; font-size: 12px; color: var(--subtle); } .focus header + .sent-file { box-shadow: inset 0 0 0 1.5px var(--brand); }
     .mine .body { background: var(--my-bubble); } @media (prefers-contrast: more) { .acts { opacity: 1; } .main .body { box-shadow: 0 0 0 1px var(--border); } } .main.main .body:is(.focus *) { box-shadow: 0 0 0 1.5px var(--brand); }
     .main:has(table, pre, figure, details, .columns, .panel, .files, .file, img:not(.icon)) { flex: 1; max-width: 100%; } .main .body:has(table, pre, figure, details, .columns, .panel, .files, .file, img:not(.icon)) { width: auto; }
     """

@@ -134,6 +134,15 @@ public final class AppModel {
     @ObservationIgnored private var assigning: Task<Void, Never>?
     /// Whose profile stands beside the open issue.
     public private(set) var profile: Profile?
+    /// The version that stands there instead.
+    public private(set) var version: FixVersion?
+    private var versionWork: [String: VersionWork] = [:]
+    @ObservationIgnored private var versionLooks: [String: Date] = [:]
+    @ObservationIgnored private var versionLoads: [String: Task<Void, Never>] = [:]
+    /// Issues changed here a moment ago, as Jira had them then: its search takes a while to know.
+    private var justChanged: [String: (issue: Issue, at: Date)] = [:]
+    /// Something stands in the place of the open issue's details.
+    public var hasAside: Bool { profile != nil || version != nil }
     @ObservationIgnored private var profiling: Task<Void, Never>?
     /// Those who were looked up, as comments only mention them.
     private var lookedUp: [String: Colleague] = [:]
@@ -206,7 +215,7 @@ public final class AppModel {
         self.client = client
         session += 1; inboxFailures = 0; isRefreshing = false; isLoadingWork = false; isMarkingAll = false
         cloudID = nil; seen = [:]; readHere = [:]; changes = [:]; noHistoryUntil = .distantPast; quietUntil = .distantPast; pendingRead = []
-        notices = []; selectedID = nil; open = nil; past = []; future = []; closeProfile(); naming?.cancel(); lookedUp = [:]; unknown = []; previews = [:]
+        notices = []; selectedID = nil; open = nil; past = []; future = []; closeAside(); naming?.cancel(); lookedUp = [:]; unknown = []; previews = [:]; versionWork = [:]; versionLooks = [:]; versionLoads.values.forEach { $0.cancel() }; versionLoads = [:]; justChanged = [:]
         recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
         work = nil; workError = nil; labels = nil; me = nil; issues = [:]; lastLook = .distantPast; asked = (.distantPast, [])
@@ -251,7 +260,7 @@ public final class AppModel {
             if now != open { open = now }
             learn(hit(later), about: later.key, from: ask)
             reacting?.cancel(); assigning?.cancel()
-            showReactors(on: link); showAssignees(on: link); lookUpPeople()
+            showReactors(on: link); showAssignees(on: link); lookUpPeople(); lookAtVersions()
         } catch {
             // It stays as it was. The next look may do better.
             if session == self.session { wait(asAskedIn: error) }
@@ -265,7 +274,7 @@ public final class AppModel {
         await pause.value
     }
 
-    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel(); reacting?.cancel(); assigning?.cancel(); profiling?.cancel(); naming?.cancel(); previewing.values.forEach { $0.cancel() }; previewing = [:] }
+    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel(); reacting?.cancel(); assigning?.cancel(); versionLoads.values.forEach { $0.cancel() }; profiling?.cancel(); naming?.cancel(); previewing.values.forEach { $0.cancel() }; previewing = [:] }
 
     // MARK: List
 
@@ -702,7 +711,7 @@ public final class AppModel {
 
     /// A failed change was shown with its issue; it needn't be told again.
     private func leave() {
-        closeProfile()
+        closeAside()
         if let key = open?.issue?.key { editErrors[newSlot(key)] = nil }
     }
 
@@ -751,7 +760,7 @@ public final class AppModel {
             guard isCurrent() else { return }
             open?.error = failure?.localizedDescription; open?.isLoading = false
             if let failure { wait(asAskedIn: failure) }
-            showReactors(on: link); showAssignees(on: link); lookUpPeople()
+            showReactors(on: link); showAssignees(on: link); lookUpPeople(); lookAtVersions()
         }
     }
 
@@ -835,6 +844,11 @@ public final class AppModel {
 
     private var mentioned: [String: String] { (open?.comments?.comments ?? []).reduce(open?.issue?.mentions ?? [:]) { $0.merging($1.mentions) { $0.isEmpty ? $1 : $0 } } }
 
+    /// How far the open issue's versions are.
+    private func lookAtVersions() {
+        for version in open?.issue?.details.releases ?? [] { lookAtWork(in: version.id) }
+    }
+
     /// Those only mentioned come with an ID and nothing else. Of its own, so that nothing waits for it; the issue does without it.
     private func lookUpPeople() {
         guard quietUntil <= .now, let client else { return }
@@ -857,7 +871,7 @@ public final class AppModel {
     /// Shows someone beside the open issue, until another issue is opened. Asking for the same one again looks again.
     public func showProfile(of id: String) {
         guard client != nil, open?.issue != nil, Colleague.isAccount(id) else { return }
-        profiling?.cancel()
+        profiling?.cancel(); version = nil
         let person = people[id] ?? lookedUp[id] ?? Colleague(id: id, name: "")
         profile = Profile(person: person, work: profile?.person.id == id ? profile?.work : nil, isNaming: person.name.isEmpty && !unknown.contains(id) && quietUntil <= .now)
         profiling = Task {
@@ -866,7 +880,65 @@ public final class AppModel {
         }
     }
 
-    public func closeProfile() { profiling?.cancel(); profile = nil }
+    public func closeAside() { profiling?.cancel(); profile = nil; version = nil }
+
+    // MARK: Versions
+
+    /// Shows what is in a version beside the open issue, as `showProfile` does.
+    public func showVersion(_ shown: FixVersion) {
+        guard client != nil, open?.issue != nil, JiraClient.isVersion(shown.id) else { return }
+        closeAside()
+        version = shown
+        lookAtWork(in: shown.id)
+    }
+
+    /// What is in a version, with the open issue and those just changed as they are now.
+    public func work(in version: FixVersion) -> VersionWork? {
+        guard var work = versionWork[version.id], var issues = work.issues else { return versionWork[version.id] }
+        let shown = open?.issue, others = justChanged.values.filter { $0.issue.key != shown?.key && Date.now.timeIntervalSince($0.at) < Self.searchDelay }.sorted { $0.at < $1.at }.map(\.issue)
+        for issue in others + [shown].compactMap({ $0 }) {
+            let place = issues.firstIndex { $0.key == issue.key }
+            if !issue.details.releases.contains(where: { $0.id == version.id }) { if let place { issues.remove(at: place) } } else if let place { issues[place] = hit(issue) } else if !work.isCut { issues.insert(hit(issue), at: 0) }
+            work.assignees[issue.key] = issue.details.assignee.map { .person($0.name, avatar: $0.avatar) } ?? .nobody
+        }
+        work.issues = issues
+        return work
+    }
+
+    private static let searchDelay = 90.0
+
+    public func retryVersion(_ version: FixVersion) {
+        versionWork[version.id]?.error = nil
+        lookAtWork(in: version.id, again: true)
+    }
+
+    /// Of its own, so that nothing waits for it. Not again within a minute, unless asked to; then only the later answer counts.
+    private func lookAtWork(in version: String, again: Bool = false) {
+        guard let client, JiraClient.isVersion(version), again || versionLooks[version].map({ Date.now.timeIntervalSince($0) > 60 }) ?? true else { return }
+        versionLoads[version]?.cancel()
+        versionLooks[version] = .now
+        let session = session
+        versionLoads[version] = Task {
+            do {
+                let quiet = quietUntil.timeIntervalSinceNow
+                if quiet > 0 { throw JiraError.rateLimited(retryAfter: quiet) }
+                let work = try await client.work(in: version)
+                if !Task.isCancelled, session == self.session { versionWork[version] = work }
+            } catch {
+                guard !Task.isCancelled, session == self.session else { return }
+                wait(asAskedIn: error); versionLooks[version] = nil
+                // What was known stays.
+                versionWork[version, default: VersionWork()].error = error.localizedDescription
+            }
+        }
+    }
+
+    /// An issue was changed: what is known of its versions, and what is on its way, is from before that.
+    private func forgetVersions(of issue: Issue, _ edit: Edit) {
+        var ids = Set(issue.details.versions.map(\.id))
+        if case .version(let choice, _) = edit { ids.insert(choice.id) }
+        for id in ids { versionLoads[id]?.cancel(); versionLoads[id] = nil; versionLooks[id] = nil }
+    }
 
     private func learn(_ person: Colleague) {
         lookedUp[person.id] = person
@@ -1039,11 +1111,13 @@ public final class AppModel {
             editErrors[slot] = localized("바꾸지 못했습니다. \(error.localizedDescription)")
         }
         guard self.client?.account == account else { return }
+        forgetVersions(of: issue, edit)
         // Jira's key differs from the link's when the issue has moved to another project.
         if open?.issue?.key == issue.key || open?.link.key == issue.key {
             reloadIssue()
             await loading?.value
-        }
+            if self.client?.account == account, let now = open?.issue, now.key == issue.key { justChanged[now.key] = (now, .now) }
+        } else { lookAtVersions() } // What was on its way for the issue that is open now was let go too.
         if work != nil || isLoadingWork { await refreshWork(again: true) }
     }
 

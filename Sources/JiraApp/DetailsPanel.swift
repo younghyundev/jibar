@@ -21,7 +21,9 @@ struct DetailsPanel: View {
                 StatusMenu(issue: issue, isSaving: model.saving(issue.key) != nil, save: save)
                 DetailCard { people }
                 DetailCard { plan.padding(12) }
-                VStack(alignment: .leading, spacing: 12) { lists; facts }.padding(.horizontal, 4).padding(.top, 6)
+                versions
+                fields
+                facts.padding(.horizontal, 4)
             }
             .disabled(model.saving(issue.key) != nil)
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -91,58 +93,81 @@ struct DetailsPanel: View {
         }
     }
 
-    @ViewBuilder private var lists: some View {
-        HStack(alignment: .top, spacing: 8) {
-            block(localized("우선순위")) {
-                if canEdit(.priority), !details.priorities.isEmpty {
-                    ChoiceMenu(name: localized("우선순위"), value: details.priority?.name, choices: details.priorities, chosen: details.priority.map { [$0] } ?? []) { item, isOn in
-                        if isOn { save(.priority(item)) }
-                    } label: { DetailValue(text: details.priority?.name, missing: localized("선택"), canEdit: true) }
-                } else { DetailValue(text: details.priority?.name, canEdit: false).help(details.priority?.name ?? "").spoken(localized("우선순위"), details.priority?.name) }
-            }
-            block(localized("컴포넌트")) {
-                // The last one stays when Jira wants at least one.
-                tags(localized("컴포넌트"), details.components.map(\.name), canEdit: canEdit(.components) && !details.allComponents.isEmpty) {
-                    ChoiceMenu(name: localized("컴포넌트"), value: names(details.components), choices: details.allComponents, chosen: details.components,
-                               keepsLast: details.needsComponent) { save(.component($0, isOn: $1)) } label: { PlusMark() }
+    // MARK: Versions
+
+    /// The name changes the version, the rest of the card opens it. A project without versions has none of this.
+    @ViewBuilder private var versions: some View {
+        // Released ones that are set stay in the list, so they can be taken off.
+        let choices = details.versions.filter { !details.openVersions.contains($0) } + details.openVersions, canChange = canEdit(.versions) && !choices.isEmpty
+        if canChange || !details.versions.isEmpty {
+            DetailCard {
+                row(localized("수정 버전"), canEdit: canChange) {
+                    if canChange {
+                        ChoiceMenu(name: localized("수정 버전"), value: names(details.versions), choices: choices, chosen: details.versions) { save(.version($0, isOn: $1)) } label: {
+                            DetailValue(text: names(details.versions), missing: localized("추가"), canEdit: true)
+                        }
+                    } else { fixed(localized("수정 버전"), names(details.versions)) }
+                }
+                ForEach(details.releases) { version in
+                    CardButton { model.showVersion(version) } label: { VersionSummary(version: version, work: model.work(in: version), today: today, hasName: details.releases.count > 1) }
+                        .padding([.horizontal, .bottom], 5).help("\(version.name)에 포함된 티켓 보기")
                 }
             }
         }
-        HStack(alignment: .top, spacing: 8) {
-            block(localized("레이블")) {
-                tags(localized("레이블"), details.labels, canEdit: canEdit(.labels)) {
-                    PickerButton(name: localized("레이블"), value: details.labels.isEmpty ? nil : details.labels.joined(separator: ", "), canEdit: true) { PlusMark() } content: { close in
-                        LabelPicker(chosen: details.labels, load: model.knownLabels) { close(); save(.label($0, isOn: $1)) }
+    }
+
+    // MARK: The rest
+
+    /// Only what the project has: with a value, or to be given one.
+    @ViewBuilder private var fields: some View {
+        let canSetPriority = canEdit(.priority) && !details.priorities.isEmpty, canSetComponents = canEdit(.components) && !details.allComponents.isEmpty
+        let hasPriority = canSetPriority || details.priority != nil, hasComponents = canSetComponents || !details.components.isEmpty, hasLabels = canEdit(.labels) || !details.labels.isEmpty
+        if hasPriority || hasComponents || hasLabels {
+            DetailCard {
+                if hasPriority {
+                    row(localized("우선순위"), canEdit: canSetPriority) {
+                        if canSetPriority {
+                            ChoiceMenu(name: localized("우선순위"), value: details.priority?.name, choices: details.priorities, chosen: details.priority.map { [$0] } ?? []) { item, isOn in
+                                if isOn { save(.priority(item)) }
+                            } label: { DetailValue(text: details.priority?.name, missing: localized("선택"), canEdit: true) }
+                        } else { fixed(localized("우선순위"), details.priority?.name) }
+                    }
+                }
+                if hasComponents {
+                    if hasPriority { Divider().padding(.leading, 12) }
+                    row(localized("컴포넌트"), canEdit: canSetComponents) {
+                        if canSetComponents {
+                            // The last one stays when Jira wants at least one.
+                            ChoiceMenu(name: localized("컴포넌트"), value: names(details.components), choices: details.allComponents, chosen: details.components,
+                                       keepsLast: details.needsComponent) { save(.component($0, isOn: $1)) } label: { DetailValue(text: names(details.components), missing: localized("추가"), canEdit: true) }
+                        } else { fixed(localized("컴포넌트"), names(details.components)) }
+                    }
+                }
+                if hasLabels {
+                    if hasPriority || hasComponents { Divider().padding(.leading, 12) }
+                    let labels = details.labels.isEmpty ? nil : details.labels.joined(separator: ", ")
+                    row(localized("레이블"), canEdit: canEdit(.labels)) {
+                        if canEdit(.labels) {
+                            PickerButton(name: localized("레이블"), value: labels, canEdit: true) { DetailValue(text: labels, missing: localized("추가"), canEdit: true) } content: { close in
+                                LabelPicker(chosen: details.labels, load: model.knownLabels) { close(); save(.label($0, isOn: $1)) }
+                            }
+                        } else { fixed(localized("레이블"), labels) }
                     }
                 }
             }
-            block(localized("수정 버전")) {
-                // Released ones that are set stay in the list, so they can be taken off.
-                let choices = details.versions.filter { !details.openVersions.contains($0) } + details.openVersions
-                tags(localized("수정 버전"), details.versions.map(\.name), canEdit: canEdit(.versions) && !choices.isEmpty) {
-                    ChoiceMenu(name: localized("수정 버전"), value: names(details.versions), choices: choices, chosen: details.versions) { save(.version($0, isOn: $1)) } label: { PlusMark() }
-                }
-            }
         }
     }
 
-    private func block(_ name: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 5) { DetailName(name); content() }.frame(maxWidth: .infinity, alignment: .leading)
+    private func row(_ name: String, canEdit: Bool, @ViewBuilder value: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Text(name).scaledFont(12).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
+            Spacer(minLength: 0)
+            value()
+        }
+        .padding(.leading, 12).padding(.trailing, canEdit ? 8 : 12).padding(.vertical, 7)
     }
 
-    @ViewBuilder private func tags(_ name: String, _ names: [String], canEdit: Bool, @ViewBuilder add: () -> some View) -> some View {
-        if canEdit {
-            Flow {
-                ForEach(names, id: \.self) { Tag(text: $0) }
-                add()
-            }
-        } else {
-            Group {
-                if names.isEmpty { DetailValue(text: nil, canEdit: false) } else { Flow { ForEach(names, id: \.self) { Tag(text: $0) } } }
-            }
-            .spoken(name, names.isEmpty ? nil : names.joined(separator: ", "))
-        }
-    }
+    private func fixed(_ name: String, _ value: String?) -> some View { DetailValue(text: value, canEdit: false).help(value ?? "").spoken(name, value) }
 
     private var facts: some View {
         let short = [issue.type, details.created.map { localized("\(nearDay($0)) 만듦") }, issue.updated.map { localized("\(nearDay($0)) 바뀜") }].compactMap { $0 }

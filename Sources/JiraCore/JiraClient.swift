@@ -229,6 +229,25 @@ public struct JiraClient: Sendable {
         return try await hits("assignee = \"\(account)\" AND statusCategory != Done ORDER BY updated DESC", limit: Self.workLimit)
     }
 
+    static let versionLimit = 100
+
+    /// Whether this can be a version's ID. Nothing else gets into a search or an address.
+    static func isVersion(_ id: String) -> Bool { id.wholeMatch(of: /[0-9]{1,18}/) != nil }
+
+    /// What is in a version, lately changed issues first, each with whom it is assigned to.
+    func work(in version: String) async throws -> VersionWork {
+        guard Self.isVersion(version) else { return VersionWork(issues: []) }
+        let data = try await send(request("rest/api/3/search/jql", query: [
+            "jql": "fixVersion = \(version) ORDER BY updated DESC", "maxResults": "\(Self.versionLimit)", "fields": "summary,status,assignee"]))
+        guard let reply = Self.object(data), let found = reply["issues"] as? [[String: Any]] else { throw JiraError.badResponse }
+        let people = found.compactMap { item -> (String, Assigned)? in
+            // Null is nobody. Without the field there is no telling.
+            guard let key = item["key"] as? String, let value = (item["fields"] as? [String: Any])?["assignee"] else { return nil }
+            return value is NSNull ? (key, .nobody) : Details.person(value).map { (key, .person($0.name, avatar: $0.avatar)) }
+        }
+        return VersionWork(issues: found.compactMap(Details.hit), assignees: Dictionary(people) { first, _ in first }, isCut: reply["nextPageToken"] is String)
+    }
+
     /// The issues right below this one, first those made first.
     public func children(of key: String) async throws -> [Hit] {
         guard let key = IssueQuery.key(key) else { return [] }
@@ -320,7 +339,7 @@ public struct JiraClient: Sendable {
                     body: .make(document: object["body"], rendered: item.renderedBody, site: site),
                     parentID: Self.parentID(object), authorID: (object["author"] as? [String: Any])?["accountId"] as? String,
                     updated: item.updated, draft: CommentDraft(document: object["body"]),
-                    excerpt: object["body"].flatMap { ADF.line($0) } ?? HTML.line(item.renderedBody ?? ""), mentions: object["body"].map { ADF.mentions($0, site: site) } ?? [:])
+                    excerpt: object["body"].flatMap { ADF.line(ofComment: $0) } ?? HTML.line(item.renderedBody ?? ""), mentions: object["body"].map { ADF.mentions($0, site: site) } ?? [:])
         }
         return CommentPage(comments: comments.reversed(), total: reply.total)
     }

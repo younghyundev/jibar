@@ -33,12 +33,13 @@ private struct UpdateAnswer: View {
     @AppStorage(Session.updatesKey) private var isAutomatic = true
 
     var body: some View {
-        UpdateMessage(state: session.updater.state, version: session.versionText, installsOnQuit: isAutomatic, close: close, retry: { Task { await session.updater.check() } }, restart: session.restartToUpdate)
+        UpdateMessage(state: session.updater.state, changes: session.updater.changes, version: session.versionText, installsOnQuit: isAutomatic, close: close, retry: { Task { await session.updater.check() } }, restart: session.restartToUpdate)
     }
 }
 
 struct UpdateMessage: View {
     let state: Updater.State
+    var changes: [String] = []
     /// The one in use.
     let version: String
     let installsOnQuit: Bool
@@ -49,6 +50,7 @@ struct UpdateMessage: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.headline)
+                if hasNews { news }
                 if let detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
                 if isBusy { ProgressView().progressViewStyle(.linear).padding(.top, 2).accessibilityLabel(title) }
                 HStack(spacing: 8) { Spacer(minLength: 0); buttons }.padding(.top, 10)
@@ -56,6 +58,21 @@ struct UpdateMessage: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding([.horizontal, .bottom], 20).padding(.top, 4).frame(width: 420)
+    }
+
+    private var hasNews: Bool { switch state { case .ready, .available: !changes.isEmpty; default: false } }
+
+    private var news: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(changes.enumerated()), id: \.offset) { _, change in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(verbatim: "•").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Text(verbatim: change)
+                }
+            }
+        }
+        .font(.callout).padding(.vertical, 4)
+        .accessibilityElement(children: .contain).accessibilityLabel(localized("바뀐 점"))
     }
 
     private var isBusy: Bool { switch state { case .idle, .checking, .downloading: true; default: false } }

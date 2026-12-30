@@ -121,6 +121,16 @@ import WebKit
 
     // MARK: A later page in the place of the one there
 
+    /// One with files only has no bubble to move.
+    @Test func aNewCommentWithoutABubbleComesInToo() async throws {
+        let one = comment("1", "하나"), view = try await view(page([one]))
+        let file = SlackNote(files: [.init(name: "a.png", address: "https://demo.slack.com/files/U1/F1/a.png")])
+        let bare = Comment(id: "2", author: "박가람", created: nil, edited: false, body: RichText(html: "", isBuilt: true, slack: file))
+        try await update(view, to: page([one, bare], focus: "2"), focus: "2", goes: true)
+        #expect(try await value(same, in: view) == "text=,comment-1=,comment-2!")
+        #expect(try await value("document.querySelectorAll('#comment-2 .sent-file').length + ':' + document.querySelectorAll('#comment-2 .body').length + ':' + document.querySelector('#comment-2').getAnimations().length", in: view) == (moves ? "1:0:1" : "1:0:0"))
+    }
+
     private func comment(_ id: String, _ text: String, by author: String = "박가람") -> JiraCore.Comment {
         Comment(id: id, author: author, created: Date(timeIntervalSince1970: 1_700_000_000), edited: false, body: .jira("<p>\(text)</p>"))
     }

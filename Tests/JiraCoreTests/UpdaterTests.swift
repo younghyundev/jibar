@@ -46,7 +46,7 @@ private final class Files: Transport, @unchecked Sendable {
 
     private static func json(_ version: String, size: Int, digest: String, tag: String? = nil, url: String? = nil, draft: Bool = false) -> Data {
         let url = url ?? "https://github.com/younghyundev/jibar/releases/download/v\(version)/Jibar-\(version).zip"
-        return Data(#"{"tag_name":"\#(tag ?? "v" + version)","draft":\#(draft),"prerelease":false,"assets":[{"name":"Jibar-\#(version).zip","size":\#(size),"digest":"sha256:\#(digest)","browser_download_url":"\#(url)"}]}"#.utf8)
+        return Data(#"{"body":"- 새 달력\n\n설치","tag_name":"\#(tag ?? "v" + version)","draft":\#(draft),"prerelease":false,"assets":[{"name":"Jibar-\#(version).zip","size":\#(size),"digest":"sha256:\#(digest)","browser_download_url":"\#(url)"}]}"#.utf8)
     }
 
     private func publish(_ version: String, app: URL, digest: String? = nil) throws {
@@ -80,6 +80,17 @@ private final class Files: Transport, @unchecked Sendable {
         }
     }
 
+    @Test func whatIsNewIsTheListAtTheTop() {
+        func changes(_ body: String?, inEnglish: Bool = false) -> [String] {
+            Release.changes(json: try! JSONSerialization.data(withJSONObject: ["body": body as Any? ?? NSNull()]), inEnglish: inEnglish)
+        }
+        let body = "- 하나\r\n- 둘 <b>\r\n\r\n처음 설치하려면\n- 아님\n\n## English\n\n- One\n- Two\n\nTo install"
+        #expect(changes(body) == ["하나", "둘 <b>"] && changes(body, inEnglish: true) == ["One", "Two"])
+        #expect(changes(nil).isEmpty && changes("고쳤어요.\n- 아님").isEmpty && changes("- 하나", inEnglish: true).isEmpty && Release.changes(json: Data("x".utf8), inEnglish: false).isEmpty)
+        let long = changes((1...9).map { "- \($0)" + String(repeating: "가", count: 400) }.joined(separator: "\n"))
+        #expect(long.count == 6 && long.allSatisfy { $0.count == 160 })
+    }
+
     @Test func aNewVersionWaitsUntilItIsPutInPlace() async throws {
         let old = try app("0.1.2", in: "old"), updater = updater(old)
         try publish("0.1.3", app: app("0.1.3", in: "new"))
@@ -90,7 +101,7 @@ private final class Files: Transport, @unchecked Sendable {
         #expect(updater.state == .ready("0.1.3") && files.asked.count == 3)
         files.on(Release.latest, status: 500, Data())
         await updater.check()
-        #expect(updater.state == .ready("0.1.3"))
+        #expect(updater.state == .ready("0.1.3") && updater.changes == ["새 달력"])
         #expect(updater.install() && version(of: old) == "0.1.3" && !updater.install())
         try run("/usr/bin/codesign", "--verify", "--strict", old.path)
     }

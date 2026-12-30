@@ -54,6 +54,15 @@ struct Release: Equatable {
         self.version = version; self.archive = archive; size = asset.size; sha256 = String(digest.dropFirst("sha256:".count))
     }
 
+    /// The list at the top of what GitHub says about the release, in the app's language. Shown as plain text.
+    static func changes(json: Data, inEnglish: Bool) -> [String] {
+        struct Answer: Decodable { let body: String? }
+        let lines = ((try? JSONDecoder().decode(Answer.self, from: json))?.body ?? "").split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        let halves = lines.split(separator: "## English", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let half = inEnglish ? halves.dropFirst().first : halves.first else { return [] }
+        return half.prefix { $0.hasPrefix("- ") }.prefix(6).map { String($0.dropFirst(2).prefix(160)) }
+    }
+
     /// The app in the archive, once it is known to be whole, this app and fit for this Mac. Releases are signed ad hoc, so who made it rests on GitHub alone.
     func unpack(_ data: Data, into folder: URL, bundleID: String, system: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) throws -> URL {
         guard data.count == size, SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == sha256 else { throw UpdateError.damaged }

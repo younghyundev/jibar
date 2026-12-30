@@ -80,22 +80,6 @@ struct ChangeMark: View {
     var body: some View { Image(systemName: "chevron.up.chevron.down").scaledFont(9, .semibold).foregroundStyle(.secondary).accessibilityHidden(true) }
 }
 
-/// Not gray: a click does nothing.
-struct Tag: View {
-    let text: String
-
-    var body: some View {
-        Text(text).scaledFont(11).lineLimit(1).truncationMode(.middle)
-            .padding(.horizontal, 7).padding(.vertical, 3).overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.tertiary) }.help(text)
-    }
-}
-
-/// Opens the list in which items are added and taken off.
-struct PlusMark: View {
-    @AppStorage(Zoom.key) private var zoom = 1.0
-    var body: some View { Image(systemName: "plus").scaledFont(9, .semibold).foregroundStyle(.secondary).frame(width: 24 * zoom, height: 20 * zoom) }
-}
-
 /// A row that goes on in the next line when it is full.
 struct Flow: Layout {
     var spacing: CGFloat = 5

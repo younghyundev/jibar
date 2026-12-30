@@ -55,10 +55,16 @@ public enum ADF {
         if !text.isEmpty { nodes.append(["type": "text", "text": String(text)]) }
     }
 
-    /// One line of a document's text, for a preview.
+    /// One line of a comment's text, for a preview.
     public static func plainText(json: String) -> String? {
         guard let root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { return nil }
-        return line(root)
+        return line(ofComment: root)
+    }
+
+    /// Without what Slack added, unless that is all there is.
+    static func line(ofComment document: Any) -> String? {
+        guard let (rest, note) = (document as? [String: Any]).map(SlackNote.split) else { return nil }
+        return line(rest) ?? (note.files.isEmpty ? nil : note.files.map(\.name).joined(separator: ", "))
     }
 
     static func line(_ document: Any) -> String? {

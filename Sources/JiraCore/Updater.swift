@@ -13,6 +13,8 @@ public final class Updater {
 
     public static let page = Release.page
     public private(set) var state = State.idle
+    /// What is new in the version `state` names.
+    public private(set) var changes: [String] = []
     /// Nil for a build that isn't a release: it is left as it is.
     public let version: AppVersion?
     private let app: URL
@@ -37,7 +39,8 @@ public final class Updater {
         do {
             var request = URLRequest(url: Release.latest)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            let release = try Release(json: await load(request))
+            let answer = try await load(request), release = try Release(json: answer)
+            changes = Release.changes(json: answer, inEnglish: AppLanguage.running == .english)
             if release == staged?.release { return state = .ready("\(release.version)") }
             // Another is the newest now: the one that waits was replaced or withdrawn.
             discard()

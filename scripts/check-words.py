@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ENGLISH = ROOT / "Resources/en.lproj"
 KOREAN = re.compile("[가-힣]")
 # Compared with what Jira sends, or the language's own name.
-NOT_WORDS = ('contains("할당")', '["시작 날짜", "Start date"]', 'Text(verbatim: "한국어")', "/* \"대비 증가\"")
+NOT_WORDS = ('contains("할당")', '["시작 날짜", "Start date"]', 'Text(verbatim: "한국어")', '["다음을 사용하여 보냄", "Sent using"]', "/* \"대비 증가\"")
 
 
 Place = tuple[str, int, int]

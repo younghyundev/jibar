@@ -45,7 +45,7 @@ import WebKit
         #expect(await waitUntil { model.profile?.work != nil })
         try? await Task.sleep(for: .milliseconds(250))
         #expect(model.profile?.person.id == "l" && model.profile?.work?.map(\.key) == ["AB-9"])
-        model.showProfile(of: "p"); model.closeProfile()
+        model.showProfile(of: "p"); model.closeAside()
         try? await Task.sleep(for: .milliseconds(250))
         #expect(model.profile == nil)
     }

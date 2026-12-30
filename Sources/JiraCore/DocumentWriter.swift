@@ -81,7 +81,8 @@ struct DocumentWriter {
         // Blocks
         case "paragraph":
             let inner = try children(node, depth)
-            return "<p\(Self.layout(node))>\(inner.isEmpty ? "<br>" : inner)</p>"
+            let hasLines = (node["content"] as? [Node] ?? []).contains { ($0["text"] as? String)?.contains(where: \.isNewline) == true }
+            return "<p\(hasLines ? " class=\"lines\"" : "")\(Self.layout(node))>\(inner.isEmpty ? "<br>" : inner)</p>"
         case "heading":
             let level = Self.headingLevel(node)
             return "<h\(level)\(Self.layout(node))>\(try children(node, depth))</h\(level)>"

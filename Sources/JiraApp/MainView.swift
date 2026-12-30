@@ -217,37 +217,40 @@ struct DetailView: View {
                         CopyLinkButton(session: session).id(url)
                         Button("브라우저에서 열기", systemImage: "safari") { openInBrowser(url) }.help("브라우저에서 열기 (⇧⌘O)")
                         Button("세부정보", systemImage: "sidebar.right", action: toggleDetails)
-                            .help(model.profile == nil && (isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기 (⌥⌘I)" : "세부정보 보기 (⌥⌘I)").disabled(open.issue == nil)
+                            .help(!model.hasAside && (isNarrow ? showsInstead : showsDetails) ? "세부정보 숨기기 (⌥⌘I)" : "세부정보 보기 (⌥⌘I)").disabled(open.issue == nil)
                     }
                 }
             }
     }
 
     private func toggleDetails() {
-        // A person stands where they belong.
-        if model.profile != nil { model.closeProfile(); if isNarrow { showsInstead = true } else { showsDetails = true }; return }
+        // A person or a version stands where they belong.
+        if model.hasAside { model.closeAside(); if isNarrow { showsInstead = true } else { showsDetails = true }; return }
         if isNarrow { showsInstead.toggle() } else { showsDetails.toggle() }
     }
 
     /// In a narrow window the text has given its place.
-    private func showText() { if isNarrow { showsInstead = false; model.closeProfile() } }
+    private func showText() { if isNarrow { showsInstead = false; model.closeAside() } }
 
     private var columns: some View {
         HStack(spacing: 0) {
             // Without the room for both, the details take the place of the text while they are asked for.
-            let showsPanel = model.profile != nil || (isNarrow ? showsInstead : showsDetails)
+            let showsPanel = model.hasAside || (isNarrow ? showsInstead : showsDetails)
             if !(isNarrow && showsPanel && model.open?.issue != nil) { content.frame(maxWidth: .infinity, maxHeight: .infinity) }
             if showsPanel, let issue = model.open?.issue, let account = model.client?.account {
                 if !isNarrow { Divider() }
                 ZStack {
                     if let profile = model.profile {
-                        ProfilePanel(model: model, profile: profile, issue: issue, comments: model.open?.comments, read: { model.read($0); showText() }, close: model.closeProfile, escape: { if session.finder.isShown, !isNarrow { session.finder.hide() } else { model.closeProfile() } })
+                        ProfilePanel(model: model, profile: profile, issue: issue, comments: model.open?.comments, read: { model.read($0); showText() }, close: model.closeAside, escape: { if session.finder.isShown, !isNarrow { session.finder.hide() } else { model.closeAside() } })
                             .id(profile.person.id).transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 8)), removal: .identity))
+                    } else if let version = model.version {
+                        VersionPanel(model: model, shown: version, issue: issue, close: model.closeAside, escape: { if session.finder.isShown, !isNarrow { session.finder.hide() } else { model.closeAside() } })
+                            .id(version.id).transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 8)), removal: .identity))
                     } else {
                         DetailsPanel(model: model, issue: issue, account: account).id(issue.key).transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: -8)), removal: .identity))
                     }
                 }
-                .animation(Motion.move(), value: model.profile?.person.id).frame(maxWidth: isNarrow ? .infinity : panelWidth)
+                .animation(Motion.move(), value: model.profile?.person.id ?? model.version?.id).frame(maxWidth: isNarrow ? .infinity : panelWidth)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

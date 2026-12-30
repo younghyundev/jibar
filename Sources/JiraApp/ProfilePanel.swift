@@ -156,7 +156,7 @@ struct ProfilePanel: View {
 }
 
 /// Esc in this window, but not while something is written: there it has a meaning of its own.
-private struct EscapeKey: NSViewRepresentable {
+struct EscapeKey: NSViewRepresentable {
     let action: () -> Void
 
     func makeNSView(context: Context) -> Listener { Listener() }

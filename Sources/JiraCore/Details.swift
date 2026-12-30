@@ -56,6 +56,8 @@ public struct Details: Equatable, Sendable {
     public var editable: Set<Field> = []
     public var priorities: [Choice] = []
     public var allComponents: [Choice] = []
+    /// The `versions` with what Jira tells about them.
+    public var releases: [FixVersion] = []
     /// Those not archived or released.
     public var openVersions: [Choice] = []
     public var needsComponent = false
@@ -139,6 +141,7 @@ extension Details {
         labels = fields["labels"] as? [String] ?? []
         components = choices(fields["components"])
         versions = choices(fields["fixVersions"])
+        releases = (fields["fixVersions"] as? [Object] ?? []).compactMap(FixVersion.init)
         due = fields["duedate"] as? String
         // With two of that name there is no telling which one is meant.
         let starts = custom(":datepicker").filter { ["시작 날짜", "Start date"].contains(meta[$0]?["name"] as? String) }

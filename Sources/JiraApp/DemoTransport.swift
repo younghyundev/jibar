@@ -10,6 +10,7 @@ struct DemoTransport: Transport {
         let answer: Any = switch url.lastPathComponent {
         case "search" where url.path().hasSuffix("project/search"): ["values": [["key": "DEMO"]]]
         case "bulk": ["values": Self.people]
+        case "jql" where url.query()?.contains("fixVersion") == true: ["issues": Self.issues.dropLast().map { ["key": $0.key, "fields": ["summary": $0.summary, "status": $0.state, "assignee": Self.assignee(of: $0.key)]] as [String: Any] }]
         // Whoever isn't the one signed in has only their own.
         case "jql": ["issues": Self.issues.dropLast().filter { issue in url.query()?.contains("assignee%20%3D%20%222%22") != true || (Self.assignee(of: issue.key) as? [String: Any])?["accountId"] as? String == "2" }.map {
             ["key": $0.key, "fields": ["summary": $0.summary, "status": $0.state, "updated": "2026-12-23T10:00:00.000+0900", "duedate": $0.due as Any,
@@ -37,11 +38,11 @@ struct DemoTransport: Transport {
             "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": Self.issue(url.lastPathComponent).due as Any, "labels": ["web"],
             "customfield_1": JiraDay.text(.now.addingTimeInterval(-3 * 86400)), "customfield_2": [["name": "스프린트 12", "state": "active"]],
             "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : Self.short("DEMO-2") as Any,
-            "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
+            "fixVersions": url.lastPathComponent == "DEMO-1" ? [Self.version] : [], "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
             "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))],
             "editmeta": ["fields": ["assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]],
                 "customfield_1": ["name": "시작 날짜", "schema": ["custom": "demo:datepicker"], "operations": ["set"]], "customfield_2": ["name": "스프린트", "schema": ["custom": "demo:gh-sprint"]],
-                "fixVersions": ["operations": ["add", "remove"], "allowedValues": [["id": "1", "name": "1.4.0"]]], "labels": ["operations": ["add", "remove"]],
+                "fixVersions": ["operations": ["add", "remove"], "allowedValues": [Self.version, ["id": "2", "name": "2.5.0"]]], "labels": ["operations": ["add", "remove"]],
                 "priority": ["operations": ["set"], "allowedValues": [["id": "2", "name": "High"], ["id": "3", "name": "Medium"]]],
                 "components": ["operations": ["add", "remove"], "allowedValues": [["id": "1", "name": "FE"], ["id": "2", "name": "BE"]]]]],
             "transitions": [["id": "1", "name": "검수 요청", "to": ["name": "검수 중"]], ["id": "2", "name": "완료", "to": ["name": "완료"]]]]
@@ -97,6 +98,7 @@ struct DemoTransport: Transport {
         DemoIssue(key: "DEMO-9", summary: "릴리즈 노트 정리", status: "대기 중", category: "new", daysLeft: 0),
         // The parent of the others.
         DemoIssue(key: "DEMO-2", summary: "상담 첨부 개선", status: "작업 중", category: "indeterminate")]
+    private static var version: [String: Any] { ["id": "1", "name": "2.4.0", "released": false, "releaseDate": day(8)] }
     private static func short(_ key: String) -> [String: Any] { ["key": key, "fields": ["summary": issue(key).summary, "status": issue(key).state]] }
     private static func below(_ key: String) -> [[String: Any]] { key == "DEMO-1" ? ["DEMO-7", "DEMO-3"].map(short) : [] }
     private static func links(_ key: String) -> [[String: Any]] {

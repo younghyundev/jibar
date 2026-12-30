@@ -6,6 +6,8 @@ public struct RichText: Equatable, Sendable {
     /// Built here, tag by tag, from the document Jira stores. Otherwise it is Jira's own HTML, which
     /// lacks things (checkboxes, colors, widths) and which the page cleans before showing.
     let isBuilt: Bool
+    /// Taken out of a comment's text, to be shown beside it.
+    var slack = SlackNote()
 
     static func jira(_ html: String) -> RichText { RichText(html: html, isBuilt: false) }
 
@@ -15,8 +17,10 @@ public struct RichText: Equatable, Sendable {
     static func make(document: Any?, rendered: String?, site: Site, inSections: Bool = false) -> RichText {
         let rendered = rendered ?? ""
         guard let document = document as? [String: Any] else { return .jira(rendered) }
+        // A comment from Slack ends with what Slack adds.
+        let (text, note) = inSections ? (document, SlackNote()) : SlackNote.split(document)
         var writer = DocumentWriter(site: site, attachments: Attachment.list(in: rendered), cards: IssueCard.map(in: rendered, site: site))
-        return writer.write(document, inSections: inSections).map { RichText(html: $0, isBuilt: true) } ?? .jira(rendered)
+        return writer.write(text, inSections: inSections).map { RichText(html: $0, isBuilt: true, slack: note) } ?? .jira(rendered)
     }
 }
 

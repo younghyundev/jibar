@@ -73,6 +73,8 @@
 "담당자 없음" = "Unassigned";
 "새 레이블 「%@」 붙이기" = "Add new label “%@”";
 "완료" = "Done";
+"할 일" = "To Do";
+"진행 중" = "In Progress";
 "미완료" = "Not done";
 "펼쳐 보기" = "Show more";
 "첨부 파일" = "Attachment";

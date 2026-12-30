@@ -43,9 +43,9 @@ struct DemoTransport: Transport {
             "editmeta": ["fields": ["assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]],
                 "customfield_1": ["name": "시작 날짜", "schema": ["custom": "demo:datepicker"], "operations": ["set"]], "customfield_2": ["name": "스프린트", "schema": ["custom": "demo:gh-sprint"]],
                 "fixVersions": ["operations": ["add", "remove"], "allowedValues": [Self.version, ["id": "2", "name": "2.5.0"]]], "labels": ["operations": ["add", "remove"]],
-                "priority": ["operations": ["set"], "allowedValues": [["id": "2", "name": "High"], ["id": "3", "name": "Medium"]]],
+                "priority": ["operations": ["set"], "allowedValues": ["Urgent", "Highest", "High", "Medium", "Low", "Lowest", "No priority"].enumerated().map { ["id": "\($0.offset)", "name": $0.element] }],
                 "components": ["operations": ["add", "remove"], "allowedValues": [["id": "1", "name": "FE"], ["id": "2", "name": "BE"]]]]],
-            "transitions": [["id": "1", "name": "검수 요청", "to": ["name": "검수 중"]], ["id": "2", "name": "완료", "to": ["name": "완료"]]]]
+            "transitions": Self.steps]
         }
         return (try JSONSerialization.data(withJSONObject: answer),
                 HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -99,6 +99,12 @@ struct DemoTransport: Transport {
         // The parent of the others.
         DemoIssue(key: "DEMO-2", summary: "상담 첨부 개선", status: "작업 중", category: "indeterminate")]
     private static var version: [String: Any] { ["id": "1", "name": "2.4.0", "released": false, "releaseDate": day(8)] }
+    private static var steps: [[String: Any]] {
+        [("할 일", "new"), ("보류", "new"), ("검수 중", "indeterminate"), ("완료", "done"), ("취소", "done")].map { name, category in
+            ["id": name, "name": name, "to": ["name": name, "statusCategory": ["key": category]]]
+        }
+    }
+
     private static func short(_ key: String) -> [String: Any] { ["key": key, "fields": ["summary": issue(key).summary, "status": issue(key).state]] }
     private static func below(_ key: String) -> [[String: Any]] { key == "DEMO-1" ? ["DEMO-7", "DEMO-3"].map(short) : [] }
     private static func links(_ key: String) -> [[String: Any]] {

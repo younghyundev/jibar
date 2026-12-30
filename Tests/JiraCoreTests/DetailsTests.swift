@@ -56,6 +56,26 @@ private let detailedJSON = """
         #expect(Details(issue: [:]) == Details())
     }
 
+    /// A category Jira doesn't tell comes last, and nothing is lost or put in another order within a group.
+    @Test func sortsTheStepsByWhatTheyLeadTo() {
+        func step(_ id: String, _ category: String?) -> [String: Any] {
+            ["id": id, "name": id, "to": ["name": id, "statusCategory": category.map { ["key": $0] } as Any]]
+        }
+        let steps = [step("완료", "done"), step("?", nil), step("검수", "indeterminate"), step("보류", "new"), step("새것", "undefined"), step("취소", "done"), step("할 일", "new")]
+        let groups = Details(issue: ["transitions": steps]).moves.byCategory
+        #expect(groups.map(\.category) == ["new", "indeterminate", "done", nil])
+        #expect(groups.map { $0.moves.map(\.id) } == [["보류", "할 일"], ["검수"], ["완료", "취소"], ["?", "새것"]])
+        #expect([Move]().byCategory.isEmpty)
+    }
+
+    @Test(arguments: [("Urgent", "medium.svg", PriorityLevel.urgent), ("No priority", "medium.svg", PriorityLevel.none), ("Highest", nil, .highest), ("가장 높음", "highest_new.svg", .highest),
+                      ("낮음", "low_new.svg?size=small", .low), ("High", "low_new.svg", .high), ("P1", "medium.svg", nil), ("P2", nil, nil), ("P3", "blocker_new.svg", nil), ("P4", "urgent_new.svg", nil)] as [(String, String?, PriorityLevel?)])
+    func knowsHowPressingAPriorityIs(name: String, icon: String?, level: PriorityLevel?) {
+        let item: [String: Any] = ["id": "1", "name": name, "iconUrl": icon.map { "https://x.atlassian.net/images/icons/priorities/\($0)" } as Any]
+        let details = Details(issue: ["fields": ["priority": item], "editmeta": ["fields": ["priority": ["allowedValues": [item]]]]])
+        #expect(details.priority?.level == level && details.priorities.map(\.level) == [level])
+    }
+
     @Test(arguments: [
         (Edit.assignee(nil), #"{"fields":{"assignee":null}}"#),
         (.assignee(Choice(id: "u3", name: "")), #"{"fields":{"assignee":{"accountId":"u3"}}}"#),

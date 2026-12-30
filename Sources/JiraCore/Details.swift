@@ -8,8 +8,12 @@ public struct Choice: Hashable, Sendable, Identifiable {
     /// Of a person, where Jira tells them.
     public let avatar: URL?
     public let email: String?
+    /// Of a priority, where its place among the others is known.
+    public let level: PriorityLevel?
 
-    public init(id: String, name: String, avatar: URL? = nil, email: String? = nil) { self.id = id; self.name = name; self.avatar = avatar; self.email = email }
+    public init(id: String, name: String, avatar: URL? = nil, email: String? = nil, level: PriorityLevel? = nil) {
+        self.id = id; self.name = name; self.avatar = avatar; self.email = email; self.level = level
+    }
 
     /// Lists differ in what they tell about the same one.
     public static func == (one: Choice, other: Choice) -> Bool { one.id == other.id && one.name == other.name }
@@ -21,14 +25,50 @@ public struct Choice: Hashable, Sendable, Identifiable {
     }
 }
 
+/// How pressing a priority is. A site names its own as it likes, so there may be no telling.
+public enum PriorityLevel: String, Sendable, CaseIterable {
+    case urgent, highest, high, medium, low, lowest, none
+
+    /// By its name, or by the arrow Jira shows for it when the name is another one, as in other languages.
+    init?(name: String, icon: String?) {
+        switch name.lowercased() {
+        case "no priority", "none": self = .none
+        case let name:
+            // Jira gives "medium.svg", without "_new", to every priority a site adds: that says nothing.
+            let arrow = icon.flatMap { URL(string: $0)?.deletingPathExtension().lastPathComponent }.flatMap { $0.hasSuffix("_new") ? String($0.dropLast(4)) : nil }
+            let drawn: [Self] = [.highest, .high, .medium, .low, .lowest]
+            guard let level = Self(rawValue: name) ?? drawn.first(where: { $0.rawValue == arrow }) else { return nil }
+            self = level
+        }
+    }
+}
+
 /// A step the issue's workflow offers now.
 public struct Move: Hashable, Sendable, Identifiable {
     public let id: String
     public let name: String
     /// The status it leads to.
     public let status: String
+    /// Of that status: "new", "indeterminate" or "done".
+    public let category: String?
     /// Jira asks for more on the way (a screen with a required field), which this app can't.
     public let needsMore: Bool
+}
+
+/// The steps that lead to statuses of one category.
+public struct MoveGroup: Equatable, Sendable, Identifiable {
+    public var id: String { category ?? "" }
+    public let category: String?
+    public let moves: [Move]
+}
+
+extension [Move] {
+    /// From what is to do to what is done, and last those Jira tells no known category of. Within a group as Jira has them.
+    public var byCategory: [MoveGroup] {
+        let known = ["new", "indeterminate", "done"]
+        let groups = known.map { category in MoveGroup(category: category, moves: filter { $0.category == category }) }
+        return (groups + [MoveGroup(category: nil, moves: filter { !known.contains($0.category ?? "") })]).filter { !$0.moves.isEmpty }
+    }
 }
 
 /// What the side panel shows about an issue, and what of it may be changed.
@@ -137,7 +177,7 @@ extension Details {
         func choices(_ value: Any?) -> [Choice] { (value as? [Object] ?? []).compactMap(Self.choice) }
         assignee = Self.person(fields["assignee"])
         reporter = Self.person(fields["reporter"])
-        priority = (fields["priority"] as? Object).flatMap(Self.choice)
+        priority = (fields["priority"] as? Object).flatMap(Self.priority)
         labels = fields["labels"] as? [String] ?? []
         components = choices(fields["components"])
         versions = choices(fields["fixVersions"])
@@ -162,7 +202,7 @@ extension Details {
             // As `Edit.body` asks: lists one item at a time, the others as a whole.
             return operations.isSuperset(of: [.labels, .components, .versions].contains(field) ? ["add", "remove"] : ["set"])
         }.map(\.0))
-        priorities = choices(meta["priority"]?["allowedValues"])
+        priorities = (meta["priority"]?["allowedValues"] as? [Object] ?? []).compactMap(Self.priority)
         allComponents = choices(meta["components"]?["allowedValues"])
         needsComponent = meta["components"]?["required"] as? Bool ?? false
         openVersions = choices((meta["fixVersions"]?["allowedValues"] as? [Object])?.filter {
@@ -171,7 +211,8 @@ extension Details {
         moves = (issue["transitions"] as? [Object] ?? []).compactMap { item in
             guard let id = item["id"] as? String, let name = item["name"] as? String else { return nil }
             let asked = (item["fields"] as? Object ?? [:]).values.compactMap { $0 as? Object }
-            return Move(id: id, name: name, status: (item["to"] as? Object)?["name"] as? String ?? name,
+            let status = item["to"] as? Object
+            return Move(id: id, name: name, status: status?["name"] as? String ?? name, category: (status?["statusCategory"] as? Object)?["key"] as? String,
                         needsMore: asked.contains { $0["required"] as? Bool == true && $0["hasDefaultValue"] as? Bool != true })
         }
     }
@@ -179,6 +220,10 @@ extension Details {
     private static func choice(_ item: Object) -> Choice? {
         guard let id = item["id"] as? String, let name = item["name"] as? String else { return nil }
         return Choice(id: id, name: name)
+    }
+
+    private static func priority(_ item: Object) -> Choice? {
+        choice(item).map { Choice(id: $0.id, name: $0.name, level: PriorityLevel(name: $0.name, icon: item["iconUrl"] as? String)) }
     }
 
     static func person(_ value: Any?) -> Choice? {

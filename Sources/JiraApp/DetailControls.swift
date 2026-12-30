@@ -60,6 +60,7 @@ struct DetailValue: View {
     var missing = localized("없음")
     var person: Choice?
     var isPerson = false
+    var priority: Choice?
     let canEdit: Bool
     var hasArrows = true
     @AppStorage(Zoom.key) private var zoom = 1.0
@@ -69,6 +70,7 @@ struct DetailValue: View {
             if let person { Avatar(name: person.name, url: person.avatar) } else if isPerson {
                 Image(systemName: "person.crop.circle.dashed").scaledFont(16).foregroundStyle(.secondary).accessibilityHidden(true)
             }
+            if let priority { PriorityMark(level: priority.level) }
             Text(text ?? missing).lineLimit(1).truncationMode(.tail).foregroundStyle(text == nil ? .secondary : .primary)
             if canEdit, hasArrows { ChangeMark() }
         }

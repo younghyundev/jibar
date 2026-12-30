@@ -127,10 +127,10 @@ struct DetailsPanel: View {
                 if hasPriority {
                     row(localized("우선순위"), canEdit: canSetPriority) {
                         if canSetPriority {
-                            ChoiceMenu(name: localized("우선순위"), value: details.priority?.name, choices: details.priorities, chosen: details.priority.map { [$0] } ?? []) { item, isOn in
+                            ChoiceMenu(name: localized("우선순위"), value: details.priority?.name, choices: details.priorities, chosen: details.priority.map { [$0] } ?? [], hasLevels: true) { item, isOn in
                                 if isOn { save(.priority(item)) }
-                            } label: { DetailValue(text: details.priority?.name, missing: localized("선택"), canEdit: true) }
-                        } else { fixed(localized("우선순위"), details.priority?.name) }
+                            } label: { DetailValue(text: details.priority?.name, missing: localized("선택"), priority: details.priority, canEdit: true) }
+                        } else { DetailValue(text: details.priority?.name, priority: details.priority, canEdit: false).help(details.priority?.name ?? "").spoken(localized("우선순위"), details.priority?.name) }
                     }
                 }
                 if hasComponents {
@@ -219,11 +219,7 @@ private struct StatusMenu: View {
             label.background(color.opacity(0.13), in: .rect(cornerRadius: 10)).spoken(localized("상태"), issue.status)
         } else {
             Menu {
-                ForEach(issue.details.moves) { move in
-                    Button(move.name == move.status ? move.name : "\(move.name) (\(move.status))") { save(.move(move)) }
-                        .disabled(move.needsMore)
-                }
-                if issue.details.moves.contains(where: \.needsMore) { Text("흐린 항목은 추가 입력이 필요해 브라우저에서만 바꿀 수 있습니다.") }
+                MoveItems(moves: issue.details.moves) { save(.move($0)) }
             } label: { label }
                 .menuStyle(.button).buttonStyle(ControlStyle(tint: color, radius: 10, rest: 0.13)).menuIndicator(.hidden).help("상태 바꾸기")
                 .accessibilityLabel("상태").accessibilityValue(issue.status)
@@ -247,15 +243,13 @@ private struct ChoiceMenu<Label: View>: View {
     let choices: [Choice]
     let chosen: [Choice]
     var keepsLast = false
+    var hasLevels = false
     let change: (Choice, Bool) -> Void
     @ViewBuilder let label: Label
 
     var body: some View {
         Menu {
-            ForEach(choices) { item in
-                let isOn = chosen.contains { $0.id == item.id }
-                Toggle(item.name, isOn: Binding(get: { isOn }, set: { change(item, $0) })).disabled(keepsLast && isOn && chosen.count == 1)
-            }
+            ChoiceItems(choices: choices, chosen: chosen, keepsLast: keepsLast, hasLevels: hasLevels, change: change)
         } label: { label }
             .menuStyle(.button).buttonStyle(ControlStyle()).menuIndicator(.hidden)
             .help("\(name.lowercased()) 바꾸기").accessibilityLabel(name).accessibilityValue(value ?? localized("없음"))

@@ -270,7 +270,7 @@ struct DetailView: View {
                     ZStack(alignment: .bottom) {
                         IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site, now: today),
                                      focus: open.focus, reactors: open.reactors,
-                                     children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, room: room, visits: model.visits, client: client, zoom: zoom, openIssue: model.openIssue, finder: session.finder,
+                                     children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, room: room, visits: model.visits, client: client, zoom: zoom, key: issue.key, openIssue: model.openIssue, finder: session.finder,
                                      menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
                             switch action {
                             case .reply(let id): model.startReply(to: id)

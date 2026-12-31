@@ -103,7 +103,7 @@ public enum IssuePage {
         <!doctype html><html lang="\(AppLanguage.running.rawValue)"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <section class="description">\(above(issue.details.parent, site: site))<h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, canLink: issue.details.canLink, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
+        <section class="description" data-key="\(HTML.escape(issue.key))">\(above(issue.details.parent, site: site))<h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, canLink: issue.details.canLink, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
         <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty alone\">\(localized("아직 댓글이 없습니다."))</p>" : list)
         </body></html>
         """
@@ -456,10 +456,12 @@ public enum IssuePage {
 
     /// The name under which the app answers the cards: to `{ issue: link }` with an `IssuePreview.card` or null, to `{ copy: link }` with whether it is copied.
     public static let cardHandler = "card"
-    /// The buttons of an issue's card.
-    public static var cardWords: [String: String] { ["open": localized("열기"), "copy": localized("링크 복사")] }
+    /// The buttons of an issue's card, and what a link to the issue on the page says.
+    public static var cardWords: [String: String] {
+        ["open": localized("열기"), "copy": localized("링크 복사"), "own": localized("지금 보고 있는 티켓"), "ownComment": localized("이 티켓의 댓글")]
+    }
 
-    /// Run by the app with `people` and `words` on a filled page, again when more people are known. Under the pointer a name, picture or mention shows whose it is, and a link to an issue what that is about. The pointer can go on to the issue's card.
+    /// Run by the app with `people` and `words` on a filled page, again when more people are known. Under the pointer a name, picture or mention shows whose it is, and a link to an issue what that is about, or that it is the one on the page. The pointer can go on to the issue's card.
     /// The cards stand beside the body: `updateScript` changes only that. They are for the pointer alone; the links lead to the same.
     public static let peopleScript = """
     \(covering)
@@ -476,7 +478,8 @@ public enum IssuePage {
       if (url.pathname === '/secure/ViewProfile.jspa') return url.searchParams.get('accountId');
       try { return /^\\/jira\\/people\\/(?=[^/]*[0-9])([A-Za-z0-9:_-]{16,128})\\/?$/.exec(decodeURIComponent(url.pathname))?.[1] ?? null; } catch { return null; }
     };
-    const issueOf = (link) => link.host === location.host && link.pathname.startsWith('/browse/') && !pop.contains(link);
+    const issueOf = (link) => link.origin === location.origin && link.pathname.startsWith('/browse/') && !pop.contains(link);
+    const isOwn = (link) => link.pathname.replace(/\\/$/, '') === '/browse/' + document.querySelector('.description')?.dataset.key;
     let over = null, wait = 0, going = 0;
     const stay = () => { clearTimeout(going); going = 0; };
     const hide = () => { clearTimeout(wait); stay(); over = null; tip.classList.remove('on'); pop.classList.remove('on'); };
@@ -501,6 +504,14 @@ public enum IssuePage {
       const node = make(kind, 'tool'); node.innerHTML = shape; node.title = label; node.tabIndex = -1;
       return node;
     };
+    // The system's own label would cover the card.
+    const unlabel = (link) => { for (const node of [link, ...link.querySelectorAll('[title]')]) node.removeAttribute('title'); };
+    const showOwn = (link, x) => {
+      if (!link.isConnected) return;
+      unlabel(link); tip.classList.add('own');
+      tip.replaceChildren(make('span', '', new URL(link.href).searchParams.get('focusedCommentId') ? words.ownComment : words.own));
+      place(tip, link, x, (box) => box.left - 8, true);
+    };
     const showIssue = async (link, x) => {
       const issue = await webkit.messageHandlers.\(cardHandler).postMessage({ issue: link.href }).catch(() => null);
       if (!issue || over !== link || !link.isConnected) return;
@@ -514,9 +525,7 @@ public enum IssuePage {
       first.append(make('span', 'key', issue.key));
       second.append(who); if (issue.due) second.append(make('span', issue.isLate ? 'due late' : 'due', issue.due));
       pop.replaceChildren(tools, ...(issue.above ? [make('div', 'over-title', issue.above)] : []), make('div', 'name', issue.title), first, second, ...(issue.excerpt ? [make('p', 'text', issue.excerpt)] : []));
-      // The system's own label would cover the card.
-      for (const node of [link, ...link.querySelectorAll('[title]')]) node.removeAttribute('title');
-      stay(); shown = link;
+      unlabel(link); stay(); shown = link;
       place(pop, link, x, () => x - 24, false);
     };
     // `waiting` is the name under the pointer whose card is due: it may have to come, or to change, when more is known.
@@ -529,7 +538,7 @@ public enum IssuePage {
       if (!person) return;
       const face = makeFace(person), name = document.createElement('span');
       face.onerror = () => { face.onerror = null; face.src = person.small; };
-      name.textContent = person.name; tip.replaceChildren(face, name);
+      name.textContent = person.name; tip.classList.remove('own'); tip.replaceChildren(face, name);
       place(tip, link, x, (box) => box.left - 8, true);
     };
     document.addEventListener('mouseover', (event) => {
@@ -541,7 +550,7 @@ public enum IssuePage {
       leave();
       if (!link) return;
       if (link === shown && pop.classList.contains('on')) { over = link; return stay(); }
-      if (accountOf(link)) { over = link; wait = setTimeout(() => show(link, x), 300); } else if (issueOf(link)) { over = link; wait = setTimeout(() => showIssue(link, x), 450); }
+      if (accountOf(link)) { over = link; wait = setTimeout(() => show(link, x), 300); } else if (issueOf(link)) { over = link; wait = isOwn(link) ? setTimeout(() => showOwn(link, x), 300) : setTimeout(() => showIssue(link, x), 450); }
     });
     document.addEventListener('mouseout', (event) => { if (!event.relatedTarget) leave(); });
     // What is pressed on the card has to be there still when the button goes up.
@@ -577,6 +586,18 @@ public enum IssuePage {
     public static let visitScript = """
     \(moves)
     document.getElementById('comment-' + id)?.scrollIntoView({ block: 'center', behavior: moves ? 'smooth' : 'auto' });
+    """
+
+    /// Run by the app for a link to the issue on the page: goes to its title, or to the comment `id`, and marks it for a moment. False when that comment isn't there.
+    public static let ownScript = """
+    \(moves)
+    const comment = id && document.getElementById('comment-' + id), goal = comment ? comment.querySelector('.body') ?? comment : id ? null : document.querySelector('.description > .title');
+    if (!goal) return false;
+    globalThis.hideCards?.();
+    const behavior = moves ? 'smooth' : 'auto', mark = { backgroundColor: 'var(--called)', boxShadow: '0 0 0 5px var(--called)' };
+    if (comment) comment.scrollIntoView({ block: 'center', behavior }); else scrollTo({ top: 0, behavior });
+    goal.animate([{ ...mark, offset: 0 }, { ...mark, offset: .5 }], { duration: 2200, easing: 'ease-out' });
+    return true;
     """
 
     /// A picture, or the first letter of the name.
@@ -685,7 +706,7 @@ public enum IssuePage {
 
     /// The formats and colors of Jira's issue page, with the values of Atlassian's design tokens, set a little closer. The description's sections are boxes, as in the system's settings; comments are bubbles.
     private static let css = """
-    :root { color-scheme: light dark; --text: #292a2e; --subtle: #505258; --subtlest: #6b6e76; --link: #1868db; --late: #ae2e24; --surface: #ffffff;
+    :root { color-scheme: light dark; --called: light-dark(#cfe1fd, #123263); --text: #292a2e; --subtle: #505258; --subtlest: #6b6e76; --link: #1868db; --late: #ae2e24; --surface: #ffffff;
       --border: #0b120e24; --grid: #dddee1; --head: #f0f1f2; --neutral: #0515240f; --input: #8c8f97; --brand: #1868db; --on-brand: #ffffff; --bubble: #f0f1f2; --my-bubble: #e0ecfc; --page: #f4f4f6; --cell: #ffffff; --edge: 0 0 0 0.5px #0000001a, 0 1px 2px #0000000a;
       --s-neutral: #dddee1; --s-blue: #cfe1fd; --s-green: #baf3db; --s-yellow: #f5e989; --s-red: #ffd5d2; --s-purple: #eed7fc; --done: #4bce97;
       --p-info: #e9f2fe; --p-note: #f8eefe; --p-success: #efffd6; --p-warning: #fff5db; --p-error: #ffeceb; }
@@ -735,6 +756,7 @@ public enum IssuePage {
     .mention, a.mention:visited { color: var(--subtle); background: var(--neutral); border-radius: 20px; padding: 1px 4px 1px 3px; } a.mention:hover { color: var(--text); }
     a.person, a.person:visited { color: inherit; } a.face { flex: none; height: fit-content; border-radius: 50%; } a.face > * { display: block; } a.face:hover { text-decoration: none; }
     #person-card { position: fixed; z-index: 2; display: flex; align-items: center; gap: 10px; max-width: 280px; box-sizing: border-box; padding: 9px 14px 9px 9px; border-radius: 13px; background: var(--cell); color: var(--text); font: 600 14px/20px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 6px 20px #0000002e; pointer-events: none; visibility: hidden; opacity: 0; }
+    #person-card.own { padding: 5px 10px; border-radius: 9px; font: 500 12px/18px ui-sans-serif, -apple-system, sans-serif; }
     #person-card.on { visibility: visible; opacity: 1; } #person-card .avatar { width: 40px; height: 40px; font-size: 16px; line-height: 40px; } #person-card span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #issue-card { position: fixed; z-index: 2; overflow-y: auto; overscroll-behavior: contain; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 12px 14px; border-radius: 13px; background: var(--cell); color: var(--text); font: 13px/19px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 8px 24px #0000002e; visibility: hidden; opacity: 0; } #issue-card.on { visibility: visible; opacity: 1; }
     #issue-card .tools { position: absolute; top: 6px; right: 6px; display: flex; } #issue-card .tool, #issue-card .tool:visited { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--subtle); display: grid; place-items: center; } #issue-card .tool:hover { background: var(--neutral); color: var(--text); } #issue-card .tool.done { color: var(--link); } #issue-card .tool .glyph { margin: 0; }
@@ -754,7 +776,7 @@ public enum IssuePage {
     img.icon { width: 16px; height: 16px; vertical-align: -3px; }
     .glyph { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
     .empty, time { color: var(--subtlest); } .empty.alone { margin: 0; padding: 28px 0 8px; text-align: center; color: var(--subtle); }
-    .title { font-size: 22px; line-height: 30px; margin: 0 0 12px; text-wrap: pretty; }
+    .title { border-radius: 5px; font-size: 22px; line-height: 30px; margin: 0 0 12px; text-wrap: pretty; }
     a.edit { display: flex; width: fit-content; align-items: center; gap: 4px; margin-top: 16px; font-size: 12px; line-height: 16px; color: var(--subtlest); clear: both; } .edit .glyph { width: 14px; height: 14px; }
     /* The issue this one belongs to, and the line from it to the title. */
     .above { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin: 0 0 4px; font-size: 14px; line-height: 20px; white-space: nowrap; } .above, .above:visited { color: var(--subtle); } .above:hover { text-decoration: none; } .above:hover b { text-decoration: underline; }
@@ -769,7 +791,7 @@ public enum IssuePage {
     .adder { margin: -2px 0 -2px -2px; } .adder .glyph { width: 15px; height: 15px; } .drop .glyph { width: 13px; height: 13px; }
     /* Beside the box, so that no column gives way. */
     .linked li { position: relative; } .linked a.drop { position: absolute; left: 100%; top: 3px; width: 22px; opacity: 0; } .linked li:hover > .drop, .linked .drop:focus-visible { opacity: 1; }
-    .linked .fresh { animation: fresh 1.6s ease-out; } @keyframes fresh { from { background: light-dark(#cfe1fd, #123263); } }
+    .linked .fresh { animation: fresh 1.6s ease-out; } @keyframes fresh { from { background: var(--called); } }
     .relation .glyph { width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; stroke-width: 1.7; }
     .relation.related .glyph { color: light-dark(#5e4db2, #b8acf6); } .relation.blockedBy .glyph { color: light-dark(#ae2e24, #fd9891); } .relation.blocks .glyph { color: light-dark(#964200, #fec195); } .relation.duplicate .glyph { color: light-dark(#943d73, #f797d2); } .relation.copy .glyph { color: light-dark(#1f6278, #9dd9ee); }
     .share { flex: none; width: 72px; height: 4px; margin-left: auto; border-radius: 2px; background: var(--s-neutral); overflow: hidden; } .share i { display: block; height: 100%; background: var(--done); }

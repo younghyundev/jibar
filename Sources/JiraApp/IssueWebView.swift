@@ -19,6 +19,8 @@ struct IssueWebView: NSViewRepresentable {
     var visits = 0
     let client: JiraClient
     let zoom: Double
+    /// Of the issue on the page.
+    let key: String
     let openIssue: (IssueLink) -> Void
     let finder: PageFinder
     /// What the menu of a comment offers.
@@ -142,9 +144,18 @@ struct IssueWebView: NSViewRepresentable {
                     case .link, .unlink: showWindow(action, at: url.absoluteString, in: webView)
                     default: parent?.act(action)
                     }
-                } else if let person = parent?.client.site.account(url) { parent?.act(.person(person)) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
+                } else if let person = parent?.client.site.account(url) { parent?.act(.person(person)) } else if let link = parent?.client.site.issueLink(url) { open(link, in: webView) } else { openInBrowser(url) }
             }
             return .cancel
+        }
+
+        /// The issue on the page is there already. A comment that isn't is looked for.
+        private func open(_ link: IssueLink, in view: WKWebView) {
+            guard let parent, link.key == parent.key else { parent?.openIssue(link); return }
+            view.callAsyncJavaScript(IssuePage.ownScript, arguments: ["id": link.commentID ?? NSNull()], in: nil, in: .defaultClient) { [weak self] result in
+                // Another issue may have been opened meanwhile.
+                if (try? result.get() as? Bool) != true, let parent = self?.parent, parent.key == link.key { parent.openIssue(link) }
+            }
         }
 
         /// At the link that asks for it. A click on that link while its window is open only closes it.

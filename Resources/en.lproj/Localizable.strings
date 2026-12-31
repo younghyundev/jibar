@@ -452,3 +452,5 @@
 "이미 연결됨" = "Already linked";
 "「%@」 연결을 해제할까요?" = "Remove the “%@” link?";
 "이 사이트에는 고를 수 있는 관계가 없습니다." = "This site has no relations to choose from.";
+"지금 보고 있는 티켓" = "You’re viewing this issue";
+"이 티켓의 댓글" = "Comment on this issue";

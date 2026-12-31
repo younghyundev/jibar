@@ -136,4 +136,56 @@ import WebKit
         loader.delay = 0; _ = try await over(".body a", wait: 700)
         #expect(try await run("document.querySelector('#issue-card a').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return String(document.getElementById('issue-card').classList.contains('on'))") == "true")
     }
+
+    /// A link to the issue that is on the page says so, and leads to its title or to the comment.
+    @Test func aLinkToTheIssueItselfSaysSo() async throws {
+        let loader = Loader(), own = "https://example.atlassian.net/browse/AB-2"
+        let links = "<p><a title=\"x\" href=\"\(own)\">하나</a> <a href=\"\(own)/?focusedCommentId=1\">둘</a> <a href=\"https://example.atlassian.net/browse/AB-22\">셋</a> <a href=\"https://example.com/browse/AB-2\">넷</a> <a href=\"http://example.atlassian.net/browse/AB-2\">다섯</a></p>"
+        let issue = Issue(key: "AB-2", summary: "제목", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil, reporter: nil, updated: nil, description: .jira(String(repeating: "<p>글</p>", count: 60)))
+        let comments = [Comment(id: "1", author: "박가람", created: nil, edited: false, body: .jira("먼저"), authorID: "p"), Comment(id: "2", author: "최바다", created: nil, edited: false, body: .jira(links + String(repeating: "<p>글</p>", count: 60)))]
+        let page = IssuePage.page(issue: issue, comments: CommentPage(comments: comments, total: 2), focus: nil, site: site), configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.userContentController.addScriptMessageHandler(loader, contentWorld: .defaultClient, name: IssuePage.cardHandler)
+        let view = WKWebView(frame: .init(x: 0, y: 0, width: 600, height: 600), configuration: configuration)
+        view.navigationDelegate = loader
+        await withCheckedContinuation { loader.done = $0; view.loadHTMLString(page.html, baseURL: site.url) }
+        func run(_ script: String, _ arguments: [String: Any] = [:]) async throws -> Any? { try await view.callAsyncJavaScript(script, arguments: arguments, contentWorld: .defaultClient) }
+        _ = try await run(IssuePage.fillScript, ["bodies": page.bodies, "focus": NSNull()])
+        _ = try await run(IssuePage.peopleScript, ["people": IssuePage.cards(of: ["p": Colleague(id: "p", name: "박가람")]), "words": IssuePage.cardWords])
+        func over(_ selector: String, wait: Int = 400) async throws -> String? {
+            try await run("""
+            document.querySelector(selector).dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: 60 }));
+            await new Promise((done) => setTimeout(done, wait));
+            const tip = document.getElementById('person-card');
+            return [tip.classList.contains('on') ? tip.textContent : '-', tip.classList.contains('own'), document.getElementById('issue-card').classList.contains('on')].join();
+            """, ["selector": selector, "wait": wait]) as? String
+        }
+        _ = try await run("document.querySelector('#comment-2 .body').scrollIntoView({ block: 'start' }); scrollBy(0, -100); await new Promise((done) => setTimeout(done, 200))")
+        #expect(try await over("#comment-2 .body a") == "지금 보고 있는 티켓,true,false")
+        #expect(try await run("return document.querySelector('#comment-2 .body a').hasAttribute('title')") as? Bool == false)
+        #expect(try await over("#comment-2 .body a:nth-child(2)") == "이 티켓의 댓글,true,false")
+        // A person's card is as it was, with the picture.
+        #expect(try await over("#comment-1 a.person") == "박박가람,false,false")
+        #expect(loader.asked.isEmpty)
+        // One whose key only begins like it, one of another site, and one that a click opens in the browser.
+        #expect(try await over("#comment-2 .body a:nth-child(3)", wait: 600)?.hasPrefix("-") == true && loader.asked.count == 1)
+        for other in [4, 5] { #expect(try await over("#comment-2 .body a:nth-child(\(other))", wait: 600)?.hasPrefix("-") == true && loader.asked.count == 1) }
+        func go(_ id: Any) async throws -> [Double]? {
+            try await run("""
+            // They stand still in a view that isn't on a screen.
+            document.getAnimations().forEach((move) => move.cancel());
+            const done = await (async () => { \(IssuePage.ownScript) })();
+            const marked = document.getAnimations().map((move) => move.effect.target).filter((node) => node.matches('.title, .body'));
+            await new Promise((done) => setTimeout(done, 1200));
+            const box = marked[0]?.getBoundingClientRect();
+            return [done ? 1 : 0, marked.length, box && box.top >= 0 && box.bottom <= innerHeight ? 1 : 0, marked[0]?.matches('.title') ? 1 : 0, scrollY];
+            """, ["id": id]) as? [Double]
+        }
+        let before = try #require(try await run("return scrollY") as? Double)
+        // Not there: the page stays, and the app looks for it.
+        #expect(try await go("9") == [0, 0, 0, 0, before] && before > 0)
+        #expect(try await go(NSNull()) == [1, 1, 1, 1, 0])
+        let comment = try #require(try await go("1"))
+        #expect(comment.prefix(4) == [1, 1, 1, 0] && comment[4] > 0)
+    }
 }

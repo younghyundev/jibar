@@ -167,11 +167,14 @@ import Testing
     }
 
     @Test func nothingComesInAfterALoginIsNeeded() async throws {
-        transport.on(search) { _ in Thread.sleep(forTimeInterval: 0.2); return (200, Self.issues("AB-1")) }
+        // The answer waits for the login to end, however busy the Mac is.
+        let ended = DispatchSemaphore(value: 0)
+        transport.on(search) { _ in _ = ended.wait(timeout: .now() + 5); return (200, Self.issues("AB-1")) }
         await open()
         let version = try #require(model.open?.issue?.details.releases.first)
         #expect(await waitUntil { asked.count == 1 })
         model.requireLogin()
+        ended.signal()
         try? await Task.sleep(for: .milliseconds(400))
         #expect(model.work(in: version) == nil)
     }

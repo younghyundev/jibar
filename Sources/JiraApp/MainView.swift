@@ -279,7 +279,13 @@ struct DetailView: View {
                             case .delete(let id): if model.canDelete(id) { doomed = id }
                             case .showOnWeb: openInBrowser(client.site.issueURL(issue.key))
                             case .person(let id): model.showProfile(of: id)
-                            case .menu, .showAll: break
+                            case .menu, .showAll, .link, .unlink: break
+                            }
+                        } window: { action, close in
+                            switch action {
+                            case .link: AnyView(LinkAdder(model: model, key: issue.key, close: close))
+                            case .unlink(let id): AnyView(LinkDropper(model: model, link: id, key: issue.key, close: close))
+                            default: nil
                             }
                         } preview: { await model.preview(of: $0) }
                         .id(issue.key)

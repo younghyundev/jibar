@@ -124,6 +124,9 @@ public final class AppModel {
     public private(set) var isMarkingAll = false
     @ObservationIgnored private var looksAgain = false
     @ObservationIgnored private var labels: [String]?
+    @ObservationIgnored private var linkTypes: [LinkType]?
+    /// How many links are being added or removed.
+    @ObservationIgnored private var linking = 0
     /// Changes with every login, so an answer to an earlier one is dropped.
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var inboxFailures = 0
@@ -216,7 +219,7 @@ public final class AppModel {
         notices = []; selectedID = nil; open = nil; past = []; future = []; closeAside(); naming?.cancel(); lookedUp = [:]; unknown = []; previews = [:]; versionWork = [:]; versionLooks = [:]; versionLoads.values.forEach { $0.cancel() }; versionLoads = [:]; justChanged = [:]
         recent = Recents(account: client.account, defaults: defaults)
         query = ""; hits = nil; searchError = nil; answered = ""; projects = nil
-        work = nil; workError = nil; labels = nil; me = nil; issues = [:]; lastLook = .distantPast; asked = (.distantPast, [])
+        work = nil; workError = nil; labels = nil; linkTypes = nil; me = nil; issues = [:]; lastLook = .distantPast; asked = (.distantPast, [])
         listError = nil; usesFallback = false; hasMoreUnread = false; hasLooked = false
         phase = .ready
         if let banner = pendingBanner { pendingBanner = nil; openBanner(banner.id, url: banner.url, account: banner.account) }
@@ -242,7 +245,7 @@ public final class AppModel {
 
     /// Reads the open issue again without a word: what others write appears while it is looked at. Not while it is changed here.
     public func catchUp() async {
-        func isFree() -> Bool { edits.isEmpty && sending.isEmpty && deleting.isEmpty && open?.isLoading == false }
+        func isFree() -> Bool { edits.isEmpty && sending.isEmpty && deleting.isEmpty && linking == 0 && open?.isLoading == false }
         guard phase == .ready, quietUntil <= .now, isFree(), Date.now.timeIntervalSince(issueLook) > Self.shortest / 2, isIssueInSight() else { return }
         // What couldn't be read is asked for in full.
         guard open?.error == nil, let client, let link = open?.link, let issue = open?.issue, let comments = open?.comments else { return reloadIssue() }
@@ -1133,6 +1136,71 @@ public final class AppModel {
         if session == self.session { labels = found }
         return found
     }
+
+    // MARK: Links
+
+    /// What an issue can be to another here; read once per login.
+    func relations() async throws -> [Relation] {
+        if let linkTypes { return Relation.all(of: linkTypes) }
+        guard let client else { return [] }
+        let session = session, found = try await client.linkTypes()
+        guard session == self.session else { throw CancellationError() }
+        linkTypes = found
+        return Relation.all(of: found)
+    }
+
+    /// Those of the issues that there are.
+    func issues(_ keys: [String]) async throws -> [Hit] {
+        guard let client else { return [] }
+        let session = session, found = try await client.issues(keys)
+        guard session == self.session else { throw CancellationError() }
+        return found
+    }
+
+    /// Of the open issue, by the key it has now.
+    func links(of key: String) -> [LinkGroup] { open?.issue.map { $0.key == key ? $0.details.links : [] } ?? [] }
+
+    /// Links two issues, then reads the first one again. Done when the new line can be seen.
+    func link(_ key: String, to other: String, as relation: Relation, account: String) async throws {
+        try await changeLinks(of: key, account: account) { try await $0.link(key, to: other, as: relation) }
+    }
+
+    /// Removes those of the links that are still there. The issues stay.
+    func unlink(_ links: [String], of key: String, account: String) async throws {
+        func left(_ ids: some Sequence<String>) -> [String] { let known = Set(self.links(of: key).flatMap(\.links.values).joined()); return ids.filter(known.contains) }
+        let ids = left(links)
+        guard !ids.isEmpty else { return }
+        var missing: [String] = []
+        try await changeLinks(of: key, account: account) { client in
+            for id in ids {
+                do { try await client.removeLink(id) } catch JiraError.notFound { missing.append(id) }
+            }
+        }
+        // Someone else may have removed them. Those still there aren't ours to remove, unless nobody knows.
+        guard !missing.isEmpty, self.client?.account == account else { return }
+        guard open?.issue?.key == key else { throw JiraError.unconfirmed }
+        guard !left(missing).isEmpty else { return }
+        throw open?.error == nil && open?.isLoading == false ? JiraError.link(localized("이 티켓의 연결을 바꿀 권한이 없습니다.")) : JiraError.unconfirmed
+    }
+
+    private func changeLinks(of key: String, account: String, _ change: (JiraClient) async throws -> Void) async throws {
+        guard let client, client.account == account else { throw CancellationError() }
+        linking += 1
+        editErrors[CommentSlot(account: account, key: key)] = nil
+        defer { linking -= 1 }
+        let result: Result<Void, Error>
+        do { result = .success(try await change(client)) } catch { result = .failure(error) }
+        // Also after a failure: it may have been saved, or changed meanwhile.
+        if self.client?.account == account, open?.issue?.key == key {
+            reloadIssue()
+            // Asked for once more meanwhile, that answer is the one that counts.
+            while let last = loading { await last.value; if last == loading || open?.issue?.key != key { break } }
+        }
+        try result.get()
+    }
+
+    /// For what went wrong after the window it was asked for in was closed.
+    func tell(_ error: String, about key: String, account: String) { editErrors[CommentSlot(account: account, key: key)] = error }
 
     // MARK: Writing
 

@@ -91,6 +91,8 @@ public struct Details: Equatable, Sendable {
     /// An epic doesn't list its issues; they have to be looked for.
     public internal(set) var hasChildrenElsewhere = false
     public var links: [LinkGroup] = []
+    /// Whether links can be added and removed here.
+    public var canLink = false
     public var created: Date?
 
     public var editable: Set<Field> = []
@@ -107,13 +109,6 @@ public struct Details: Equatable, Sendable {
     public var hasStart: Bool { startField != nil }
 
     public init() {}
-}
-
-/// The issues that stand in one relation to an issue, such as "blocks".
-public struct LinkGroup: Equatable, Sendable, Identifiable {
-    public var id: String { name }
-    public let name: String
-    public internal(set) var issues: [Hit]
 }
 
 extension [Hit] {
@@ -193,6 +188,7 @@ extension Details {
         children = (fields["subtasks"] as? [Object] ?? []).compactMap(Self.hit)
         hasChildrenElsewhere = ((fields["issuetype"] as? Object)?["hierarchyLevel"] as? Int ?? 0) > 0
         links = Self.links(fields["issuelinks"])
+        canLink = (meta["issuelinks"]?["operations"] as? [String])?.contains("add") == true
         created = JiraDate.parse(fields["created"] as? String)
 
         let names: [(Field, String?)] = [(.assignee, "assignee"), (.reporter, "reporter"), (.priority, "priority"), (.labels, "labels"),
@@ -234,33 +230,24 @@ extension Details {
 
     /// A link is told once, from one of its ends, and has a word for each.
     private static func links(_ value: Any?) -> [LinkGroup] {
-        let groups = (value as? [Object] ?? []).reduce(into: [LinkGroup]()) { groups, link in
+        var typeNames: [String: String] = [:]
+        let read = (value as? [Object] ?? []).reduce(into: [LinkGroup]()) { groups, link in
             let type = link["type"] as? Object, isInward = link["inwardIssue"] is Object
             guard let issue = (link[isInward ? "inwardIssue" : "outwardIssue"] as? Object).flatMap(hit) else { return }
-            let name = (type?[isInward ? "inward" : "outward"] as? String ?? type?["name"] as? String).map(relation) ?? localized("연결됨")
-            if let place = groups.firstIndex(where: { $0.name == name }) {
-                if !groups[place].issues.contains(where: { $0.key == issue.key }) { groups[place].issues.append(issue) }
-            } else { groups.append(LinkGroup(name: name, issues: [issue])) }
+            let words = type?[isInward ? "inward" : "outward"] as? String ?? type?["name"] as? String
+            let end = Relation.end(type?["id"] as? String ?? "", words ?? ""), place = groups.firstIndex { $0.end == end } ?? groups.count
+            if place == groups.count { groups.append(LinkGroup(name: words.map(Relation.name) ?? localized("연결됨"), issues: [], sign: LinkSign(words: words ?? ""), end: end)); typeNames[end] = type?["name"] as? String }
+            if !groups[place].issues.contains(where: { $0.key == issue.key }) { groups[place].issues.append(issue) }
+            if let id = link["id"] as? String { groups[place].links[issue.key, default: []].append(id) }
+        }
+        // Two types may have the same words.
+        let groups = read.map { group in
+            guard let type = typeNames[group.end], read.count(where: { $0.name == group.name }) > 1 else { return group }
+            return LinkGroup(name: "\(group.name) (\(type))", issues: group.issues, sign: group.sign, end: group.end, links: group.links)
         }
         // What has to be done before others comes first.
-        let first = ["is blocked by", "blocks"].map(relation)
-        return first.flatMap { name in groups.filter { $0.name == name } } + groups.filter { !first.contains($0.name) }
-    }
-
-    /// Jira has its own relations in English, whatever the account's language. Those a site made keep their words.
-    private static func relation(_ words: String) -> String {
-        switch words.lowercased() {
-        case "is blocked by": localized("이 작업을 막는 일")
-        case "blocks": localized("이 작업을 기다리는 일")
-        case "relates to": localized("관련된 일")
-        case "is duplicated by": localized("중복 티켓")
-        case "duplicates": localized("중복 원본")
-        case "is cloned by": localized("복제본")
-        case "clones": localized("복제 원본")
-        case "is caused by": localized("원인")
-        case "causes": localized("영향")
-        default: words
-        }
+        let first = [LinkSign.blockedBy, .blocks]
+        return first.flatMap { sign in groups.filter { $0.sign == sign } } + groups.filter { !first.contains($0.sign) }
     }
 
     static func hit(_ item: [String: Any]) -> Hit? {

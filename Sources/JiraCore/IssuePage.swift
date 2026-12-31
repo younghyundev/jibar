@@ -15,7 +15,7 @@ public enum IssuePage {
     static func link(to account: String?) -> String? { account.flatMap { Colleague.isAccount($0) ? HTML.escape(actionPrefix + personPrefix + $0) : nil } }
 
     /// What the page's own links and the menu of a comment ask for.
-    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAll(String), person(String) }
+    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAll(String), person(String), link, unlink(String) }
 
     /// What the menu of a comment offers. Only one's own can be changed. A change already begun in the app goes on there.
     public static func menu(for comment: Comment, me: String?, hasChange: Bool = false) -> [Action] {
@@ -27,6 +27,7 @@ public enum IssuePage {
         guard url.absoluteString.hasPrefix(actionPrefix) else { return nil }
         let request = url.absoluteString.dropFirst(actionPrefix.count)
         if request == "issue" { return .showOnWeb }
+        if request == "link" { return .link }
         if ["child-list", "link-list"].contains(request) { return .showAll(String(request)) }
         if request.hasPrefix(personPrefix) { return Colleague.isAccount(String(request.dropFirst(personPrefix.count))) ? .person(String(request.dropFirst(personPrefix.count))) : nil }
         guard let match = request.wholeMatch(of: /([a-z]+)\/([0-9]+)/) else { return nil }
@@ -34,6 +35,7 @@ public enum IssuePage {
         return switch match.output.1 {
         case "reply": .reply(id)
         case "menu": .menu(id)
+        case "unlink": .unlink(id)
         default: nil
         }
     }
@@ -101,7 +103,7 @@ public enum IssuePage {
         <!doctype html><html lang="\(AppLanguage.running.rawValue)"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <section class="description">\(above(issue.details.parent, site: site))<h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
+        <section class="description">\(above(issue.details.parent, site: site))<h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, canLink: issue.details.canLink, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
         <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty alone\">\(localized("아직 댓글이 없습니다."))</p>" : list)
         </body></html>
         """
@@ -134,29 +136,33 @@ public enum IssuePage {
         <span>\(HTML.escape(localized("\(done)/\(issues.count) 완료")))</span><i class="share" aria-hidden="true"><i style="width:\(100 * done / issues.count)%"></i></i>
         """
         let note = isCut ? "<li class=\"cut\">\(HTML.escape(localized("먼저 만든 \(issues.count)개만 보여 줍니다.")))</li>" : ""
-        return "<h2 class=\"list-name\">\(HTML.escape(name)) \(share)</h2>" + list(issues.openFirst.map { ("", false, $0) }, id: "child-list", classes: "linked plain", name: name, note: note, site: site)
+        return "<h2 class=\"list-name\">\(HTML.escape(name)) \(share)</h2>" + list(issues.openFirst.map { ("", nil, $0, nil) }, id: "child-list", classes: "linked plain", name: name, note: note, site: site)
     }
 
-    /// The issues linked to this one, under their relations.
-    private static func links(_ groups: [LinkGroup], site: Site) -> String {
-        let lines = groups.flatMap { group in group.issues.openFirst.enumerated().map { (group.name, $0.offset == 0, $0.element) } }
-        guard !lines.isEmpty else { return "" }
-        let name = localized("연결된 이슈")
-        return "<h2 class=\"list-name\">\(HTML.escape(name)) <span>\(lines.count)</span></h2>" + list(lines, id: "link-list", classes: "linked", name: name, site: site)
+    /// The issues linked to this one, under their relations. With the right to, a button for more, and one on each line to remove it.
+    private static func links(_ groups: [LinkGroup], canLink: Bool, site: Site) -> String {
+        let lines = groups.flatMap { group in group.issues.openFirst.enumerated().map { (group.name, $0.offset == 0 ? group.sign : nil, $0.element, canLink ? group.links[$0.element.key]?.first : nil) } }
+        guard canLink || !lines.isEmpty else { return "" }
+        let name = localized("연결된 이슈"), add = HTML.escape(localized("티켓 연결"))
+        let button = canLink ? "<a class=\"adder\" href=\"\(actionPrefix)link\" title=\"\(add)\" aria-label=\"\(add)\">\(plusIcon)</a>" : ""
+        let heading = "<h2 class=\"list-name\">\(HTML.escape(name))\(lines.isEmpty ? "" : " <span>\(lines.count)</span>")\(button)</h2>"
+        return lines.isEmpty ? heading : heading + list(lines, id: "link-list", classes: "linked", name: name, site: site)
     }
 
     /// A line for each issue. Those past the limit wait for `showAllScript`.
-    private static func list(_ lines: [(relation: String, isFirst: Bool, issue: Hit)], id: String, classes: String, name: String, note: String = "", site: Site) -> String {
+    private static func list(_ lines: [(relation: String, first: LinkSign?, issue: Hit, link: String?)], id: String, classes: String, name: String, note: String = "", site: Site) -> String {
         // A line that says one more is there takes the room of that one.
         let limit = lines.count == lineLimit + 1 ? lines.count : lineLimit
         let items = lines.enumerated().map { place, line in
-            let (relation, isFirst, issue) = line, title = issue.summary.isEmpty ? issue.key : issue.summary
-            let classes = [isFirst ? "first" : nil, issue.statusCategory == "done" ? "over" : nil, place >= limit ? "rest" : nil].compactMap(\.self).joined(separator: " ")
+            let (relation, first, issue, link) = line, title = issue.summary.isEmpty ? issue.key : issue.summary
+            let classes = [first == nil ? nil : "first", issue.statusCategory == "done" ? "over" : nil, place >= limit ? "rest" : nil].compactMap(\.self).joined(separator: " ")
             let label = [relation, issue.summary, issue.key, issue.status].filter { !$0.isEmpty }.joined(separator: ", ")
+            let drop = HTML.escape(localized("\(issue.key) 연결 해제")), named = HTML.escape(relation)
+            let button = link.map { "<a class=\"drop\" href=\"\(actionPrefix)unlink/\(HTML.escape($0))\" title=\"\(drop)\" aria-label=\"\(named), \(drop)\">\(crossIcon)</a>" } ?? ""
             return """
             <li class="\(classes)"><a href="\(HTML.escape(site.issueURL(issue.key).absoluteString))" data-key="\(HTML.escape(issue.key))" title="\(HTML.escape("\(issue.key) \(issue.summary)"))" aria-label="\(HTML.escape(label))">\
-            <span class="relation">\(isFirst ? HTML.escape(relation) : "")</span><span class="name">\(HTML.escape(title))</span><span class="key">\(issue.summary.isEmpty ? "" : HTML.escape(issue.key))</span><span class="who"></span>\
-            \(issue.status.isEmpty ? "<span class=\"unknown\"></span>" : status(of: issue))</a></li>
+            <span class="relation \(first?.rawValue ?? "")">\(first.map { sign($0) + HTML.escape(relation) } ?? "")</span><span class="name">\(HTML.escape(title))</span><span class="key">\(issue.summary.isEmpty ? "" : HTML.escape(issue.key))</span><span class="who"></span>\
+            \(issue.status.isEmpty ? "<span class=\"unknown\"></span>" : status(of: issue))</a>\(button)</li>
             """
         }.joined()
         let more = lines.count > limit ? "<li class=\"more-links\"><a href=\"\(actionPrefix)\(id)\">\(localized("\(lines.count - limit)개 더 보기"))</a></li>" : ""
@@ -352,6 +358,12 @@ public enum IssuePage {
         if (!old?.childElementCount || who.childElementCount) continue;
         line.dataset.label = line.getAttribute('aria-label'); line.setAttribute('aria-label', line.dataset.label + ', ' + old.dataset.label);
         who.replaceWith(old.cloneNode(true));
+      }
+      // A link that is new is told, also where the list ends before it.
+      const linked = new Set([...section.querySelectorAll('.drop')].map((link) => link.href));
+      for (const link of later.querySelectorAll('.drop')) if (section.querySelector('.adder') && !linked.has(link.href)) {
+        const line = link.closest('li');
+        line.classList.add('fresh'); if (line.matches('.rest')) line.parentElement.classList.add('all');
       }
       for (const list of section.querySelectorAll('ul.all')) later.querySelector('#' + list.id)?.classList.add('all');
       for (const node of later.querySelectorAll(':scope > .raw')) put(node, htmlOf.get(node) ?? '');
@@ -656,6 +668,21 @@ public enum IssuePage {
     private static let doneIcon = icon("<path d=\"m3.5 8.5 3 3 6-7\"/>")
     private static let editIcon = icon("<path d=\"m3 13 .6-2.8L10.8 3l2.2 2.2-7.2 7.2L3 13Z\"/>")
 
+    private static let plusIcon = icon("<path d=\"M8 3.5v9M3.5 8h9\"/>")
+    private static let crossIcon = icon("<path d=\"m4.5 4.5 7 7M11.5 4.5l-7 7\"/>")
+
+    /// As `LinkMark` in the window for new links.
+    private static func sign(_ sign: LinkSign) -> String {
+        switch sign {
+        case .related: icon("<path d=\"M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.7.7M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.7-.7\"/>")
+        case .blockedBy: icon("<circle cx=\"8\" cy=\"8\" r=\"5.4\"/><path d=\"m4.3 4.3 7.4 7.4\"/>")
+        case .blocks: icon("<circle cx=\"8\" cy=\"8\" r=\"5.4\"/><path d=\"M8 4.8V8l2.2 1.4\"/>")
+        case .duplicate: icon("<path d=\"M4 6h8M4 10h8\"/>")
+        case .copy: icon("<rect x=\"5.8\" y=\"5.8\" width=\"7\" height=\"7\" rx=\"1.6\"/><path d=\"M3.2 10V4.6c0-.8.6-1.4 1.4-1.4H10\"/>")
+        case .other: icon("<path d=\"M3 8h9M8.6 4.4 12.2 8l-3.6 3.6\"/>")
+        }
+    }
+
     /// The formats and colors of Jira's issue page, with the values of Atlassian's design tokens, set a little closer. The description's sections are boxes, as in the system's settings; comments are bubbles.
     private static let css = """
     :root { color-scheme: light dark; --text: #292a2e; --subtle: #505258; --subtlest: #6b6e76; --link: #1868db; --late: #ae2e24; --surface: #ffffff;
@@ -736,7 +763,15 @@ public enum IssuePage {
     .description { margin: -20px -24px 0; padding: 20px 24px; background: var(--page); line-height: 23px; text-wrap: pretty; } .description > .title { margin-bottom: 20px; text-wrap: balance; }
     /* Below the title: the issues below this one and those it is linked to, in columns the lines share. With no others above them, the linked ones need no name. */
     .list-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 12px 6px; font-size: 13px; line-height: 20px; } .list-name span { font-size: 12px; font-weight: 400; color: var(--subtlest); font-variant-numeric: tabular-nums; }
-    #children:empty + .list-name { display: none; }
+    #children:empty + .list-name:not(:has(.adder)) { display: none; }
+    .list-name:has(.adder) { margin-right: 0; } .list-name:has(.adder) + ul.linked { margin-top: 0; } .list-name:not(:has(+ ul)) { margin-bottom: 14px; }
+    a.adder, a.adder:visited, .linked a.drop, .linked a.drop:visited { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 6px; color: var(--subtle); } :is(.adder, .linked .drop):hover { background: var(--neutral); color: var(--text); }
+    .adder { margin: -2px 0 -2px -2px; } .adder .glyph { width: 15px; height: 15px; } .drop .glyph { width: 13px; height: 13px; }
+    /* Beside the box, so that no column gives way. */
+    .linked li { position: relative; } .linked a.drop { position: absolute; left: 100%; top: 3px; width: 22px; opacity: 0; } .linked li:hover > .drop, .linked .drop:focus-visible { opacity: 1; }
+    .linked .fresh { animation: fresh 1.6s ease-out; } @keyframes fresh { from { background: light-dark(#cfe1fd, #123263); } }
+    .relation .glyph { width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; stroke-width: 1.7; }
+    .relation.related .glyph { color: light-dark(#5e4db2, #b8acf6); } .relation.blockedBy .glyph { color: light-dark(#ae2e24, #fd9891); } .relation.blocks .glyph { color: light-dark(#964200, #fec195); } .relation.duplicate .glyph { color: light-dark(#943d73, #f797d2); } .relation.copy .glyph { color: light-dark(#1f6278, #9dd9ee); }
     .share { flex: none; width: 72px; height: 4px; margin-left: auto; border-radius: 2px; background: var(--s-neutral); overflow: hidden; } .share i { display: block; height: 100%; background: var(--done); }
     ul.linked { display: grid; box-sizing: border-box; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto 100px auto; column-gap: 10px; margin: -8px 0 20px; padding: 4px 0; list-style: none; background: var(--cell); box-shadow: var(--edge); border-radius: 12px; }
     #children ul.linked { grid-template-columns: minmax(0, 1fr) auto 100px auto; margin: 0 0 16px; } #children:not(:empty) ~ ul.linked { margin-top: 0; } .plain .relation { display: none; }

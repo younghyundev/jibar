@@ -1,5 +1,6 @@
 import AppKit
 import JiraCore
+import Synchronization
 
 /// `--demo`: made-up data, no network and no Keychain, to look at the screens.
 struct DemoTransport: Transport {
@@ -23,6 +24,9 @@ struct DemoTransport: Transport {
         case "tenant_info": ["cloudId": "demo"]
         case "graphql" where request.httpBody.map { String(decoding: $0, as: UTF8.self).contains("JiraAppReactors") } == true: Self.reactors
         case "graphql": inbox
+        case "issueLinkType": ["issueLinkTypes": Self.linkTypes.map { ["id": $0.key, "name": $0.value.inward, "inward": $0.value.inward, "outward": $0.value.outward] }]
+        case "issueLink": Self.link(request)
+        case _ where url.path().contains("/issueLink/"): Self.linked.withLock { links in links.removeAll { $0.id == url.lastPathComponent }; return [:] as [String: Any] }
         case "myself": ["accountId": "1"]
         case _ where url.path().contains("/comment/"): comment("2", "이하늘", "")
         case "comment" where request.httpMethod == "POST": ["id": "2"]
@@ -40,7 +44,7 @@ struct DemoTransport: Transport {
             "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : Self.short("DEMO-2") as Any,
             "fixVersions": url.lastPathComponent == "DEMO-1" ? [Self.version] : [], "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
             "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))],
-            "editmeta": ["fields": ["assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]],
+            "editmeta": ["fields": ["issuelinks": ["operations": ["add", "copy"]], "assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]],
                 "customfield_1": ["name": "시작 날짜", "schema": ["custom": "demo:datepicker"], "operations": ["set"]], "customfield_2": ["name": "스프린트", "schema": ["custom": "demo:gh-sprint"]],
                 "fixVersions": ["operations": ["add", "remove"], "allowedValues": [Self.version, ["id": "2", "name": "2.5.0"]]], "labels": ["operations": ["add", "remove"]],
                 "priority": ["operations": ["set"], "allowedValues": ["Urgent", "Highest", "High", "Medium", "Low", "Lowest", "No priority"].enumerated().map { ["id": "\($0.offset)", "name": $0.element] }],
@@ -108,8 +112,19 @@ struct DemoTransport: Transport {
     private static func short(_ key: String) -> [String: Any] { ["key": key, "fields": ["summary": issue(key).summary, "status": issue(key).state]] }
     private static func below(_ key: String) -> [[String: Any]] { key == "DEMO-1" ? ["DEMO-7", "DEMO-3"].map(short) : [] }
     private static func links(_ key: String) -> [[String: Any]] {
-        key == "DEMO-1" ? [["type": ["inward": "relates to", "outward": "relates to"], "inwardIssue": short("DEMO-4")],
-                           ["type": ["inward": "is blocked by", "outward": "blocks"], "outwardIssue": short("DEMO-9")]] : []
+        linked.withLock { $0 }.filter { $0.inward == key || $0.outward == key }.map { link in
+            let words = linkTypes[link.type]!, isInward = link.outward == key
+            return ["id": link.id, "type": ["id": link.type, "inward": words.inward, "outward": words.outward], isInward ? "inwardIssue" : "outwardIssue": short(isInward ? link.inward : link.outward)]
+        }
+    }
+    private static let linkTypes: [String: (inward: String, outward: String)] = ["1": (inward: "relates to", outward: "relates to"), "2": ("is blocked by", "blocks"), "3": ("is duplicated by", "duplicates"), "4": ("is cloned by", "clones"), "5": ("is caused by", "causes")]
+    /// Changes until the app quits.
+    private static let linked = Mutex([(id: "1", type: "1", inward: "DEMO-4", outward: "DEMO-1"), (id: "2", type: "2", inward: "DEMO-1", outward: "DEMO-9")])
+    private static func link(_ request: URLRequest) -> [String: Any] {
+        let asked = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: [String: String]] ?? [:]
+        guard let type = asked["type"]?["id"], let inward = asked["inwardIssue"]?["key"], let outward = asked["outwardIssue"]?["key"] else { return [:] }
+        linked.withLock { $0.append((id: "\(Int.random(in: 100...99999))", type: type, inward: inward, outward: outward)) }
+        return [:]
     }
     private static func assignee(of key: String) -> Any {
         switch key {

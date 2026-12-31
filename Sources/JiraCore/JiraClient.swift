@@ -432,6 +432,31 @@ public struct JiraClient: Sendable {
         }
     }
 
+    func linkTypes() async throws -> [LinkType] {
+        struct Reply: Decodable { let issueLinkTypes: [LinkType] }
+        return try decode(Reply.self, try await send(request("rest/api/3/issueLinkType"))).issueLinkTypes
+    }
+
+    /// Throws `.unconfirmed` when Jira may have linked them without us hearing so. Twice the same link is one to Jira.
+    func link(_ key: String, to other: String, as relation: Relation) async throws {
+        var request = request("rest/api/3/issueLink")
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: relation.body(from: key, to: other))
+        try await aboutLink { _ = try await send(request, isWrite: true) }
+    }
+
+    /// Throws `.notFound` when it is gone already, but also without the right to remove it.
+    func removeLink(_ id: String) async throws {
+        var request = request("rest/api/3/issueLink/\(id)")
+        request.httpMethod = "DELETE"
+        try await aboutLink { _ = try await send(request, isWrite: true) }
+    }
+
+    private func aboutLink(_ work: () async throws -> Void) async throws {
+        do { try await work() } catch JiraError.server { throw JiraError.unconfirmed
+        } catch JiraError.forbidden { throw JiraError.link(localized("이 티켓의 연결을 바꿀 권한이 없습니다.")) }
+    }
+
     /// Those of the accounts that there are.
     public func colleagues(_ accounts: [String]) async throws -> [Colleague] {
         let accounts = accounts.filter(Colleague.isAccount)

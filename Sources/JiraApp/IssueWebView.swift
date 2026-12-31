@@ -24,6 +24,8 @@ struct IssueWebView: NSViewRepresentable {
     /// What the menu of a comment offers.
     let menu: (String) -> [IssuePage.Action]
     let act: (IssuePage.Action) -> Void
+    /// What opens in a small window at the button that asks for it. It gets the way to close that.
+    let window: (IssuePage.Action, @escaping () -> Void) -> AnyView?
     /// What the card of a link tells.
     let preview: (String) async -> IssuePreview?
 
@@ -60,8 +62,10 @@ struct IssueWebView: NSViewRepresentable {
         coordinator.show(in: view)
     }
 
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) { coordinator.popover?.close() }
+
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler, NSPopoverDelegate {
         var parent: IssueWebView?
         var shown: IssuePage.Page?
         var recovery = PageRecovery()
@@ -79,6 +83,10 @@ struct IssueWebView: NSViewRepresentable {
         /// The comment the page last went to.
         private var reached: String?
         private var images: [ObjectIdentifier: Task<Void, Never>] = [:]
+        fileprivate var popover: NSPopover?
+        /// What the last window was for, and when it closed.
+        private var closed: (link: String, at: Date)?
+        private var opened = ""
 
         /// A page that is there and filled becomes the new one in place, so that nothing flashes and what is read stays.
         func show(in webView: WKWebView) {
@@ -129,9 +137,42 @@ struct IssueWebView: NSViewRepresentable {
                 return action.navigationType == .other && action.request.url == parent?.client.site.url ? .allow : .cancel
             }
             if let url = action.request.url {
-                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if case .showAll(let list) = IssuePage.action(url) { webView.callAsyncJavaScript(IssuePage.showAllScript, arguments: ["id": list], in: nil, in: .defaultClient) } else if let action = IssuePage.action(url) { parent?.act(action) } else if let person = parent?.client.site.account(url) { parent?.act(.person(person)) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
+                if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if case .showAll(let list) = IssuePage.action(url) { webView.callAsyncJavaScript(IssuePage.showAllScript, arguments: ["id": list], in: nil, in: .defaultClient) } else if let action = IssuePage.action(url) {
+                    switch action {
+                    case .link, .unlink: showWindow(action, at: url.absoluteString, in: webView)
+                    default: parent?.act(action)
+                    }
+                } else if let person = parent?.client.site.account(url) { parent?.act(.person(person)) } else if let link = parent?.client.site.issueLink(url) { parent?.openIssue(link) } else { openInBrowser(url) }
             }
             return .cancel
+        }
+
+        /// At the link that asks for it. A click on that link while its window is open only closes it.
+        private func showWindow(_ action: IssuePage.Action, at link: String, in view: WKWebView) {
+            // The click may have closed it already.
+            if let closed, closed.link == link, Date.now.timeIntervalSince(closed.at) < 0.4 { return }
+            if let popover, popover.isShown {
+                popover.close()
+                if opened == link { return }
+                // It may take a moment to go; the next one doesn't wait for that.
+                self.popover = nil
+            }
+            let script = "const r = [...document.querySelectorAll('a')].find((node) => node.href === link)?.getBoundingClientRect(); return r ? [r.left, r.top, r.width, r.height] : null"
+            view.callAsyncJavaScript(script, arguments: ["link": link], in: nil, in: .defaultClient) { [weak self, weak view] result in
+                guard let self, let view, view.window != nil, popover == nil, let place = (try? result.get() as? [Double])?.map({ $0 * view.pageZoom }), place.count == 4 else { return }
+                let popover = NSPopover()
+                guard let content = parent?.window(action, { [weak popover] in popover?.close() }) else { return }
+                let controller = NSHostingController(rootView: content)
+                controller.sizingOptions = .preferredContentSize
+                popover.contentViewController = controller; popover.behavior = .transient; popover.delegate = self; popover.animates = !Motion.isReduced
+                self.popover = popover; opened = link
+                popover.show(relativeTo: NSRect(x: place[0], y: place[1], width: place[2], height: place[3]), of: view, preferredEdge: .maxY)
+                controller.view.window?.makeKey()
+            }
+        }
+
+        func popoverDidClose(_ notification: Notification) {
+            if notification.object as? NSPopover === popover { popover = nil; closed = (opened, .now) }
         }
 
         /// Under the button that was pressed, also when that was done with the keyboard.
@@ -262,6 +303,8 @@ private extension IssuePage.Action {
         case .delete: localized("삭제…")
         case .showOnWeb: localized("브라우저에서 열기")
         case .person: localized("프로필 보기")
+        case .link: localized("티켓 연결")
+        case .unlink: localized("연결 해제")
         }
     }
 }

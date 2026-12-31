@@ -13,9 +13,11 @@ import SwiftUI
         }
     }
 
-    static func picture(_ level: PriorityLevel?) -> NSImage {
-        let look = NSImage.SymbolConfiguration(pointSize: level == nil ? 6 : 10, weight: .bold).applying(.init(paletteColors: [color(level)]))
-        let symbol = NSImage(systemSymbolName: symbol(level), accessibilityDescription: nil)?.withSymbolConfiguration(look)
+    static func picture(_ level: PriorityLevel?) -> NSImage { picture(symbol(level), color(level), size: level == nil ? 6 : 10) }
+
+    static func picture(_ name: String, _ color: NSColor, size: CGFloat = 10) -> NSImage {
+        let look = NSImage.SymbolConfiguration(pointSize: size, weight: .bold).applying(.init(paletteColors: [color]))
+        let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(look)
         // All as wide as each other, so that the names stand in one line.
         return NSImage(size: NSSize(width: 14, height: 14), flipped: false) { area in
             guard let symbol else { return false }

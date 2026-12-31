@@ -136,6 +136,8 @@ public enum JiraError: Error, Equatable, LocalizedError {
     case changedMeanwhile
     /// Something about a comment, in words of its own.
     case comment(String)
+    /// Likewise about a link between issues.
+    case link(String)
 
     public var errorDescription: String? {
         switch self {
@@ -148,7 +150,7 @@ public enum JiraError: Error, Equatable, LocalizedError {
         case .network(let message): localized("연결할 수 없습니다. \(message)")
         case .badResponse: localized("Jira 응답을 읽을 수 없습니다.")
         case .changedMeanwhile: localized("그사이 다른 사람이 이 항목을 바꿨습니다. 지금 값을 확인하고 다시 고르세요.")
-        case .comment(let message): message
+        case .comment(let message), .link(let message): message
         case .unconfirmed: localized("저장됐는지 확인하지 못했습니다. 새로고침해서 확인한 뒤 다시 시도하세요.")
         }
     }

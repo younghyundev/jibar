@@ -15,9 +15,21 @@ struct ProfilePanel: View {
     @State private var showsAllComments = false
     @State private var showsWork = false
     @State private var showsAllWork = false
+    @State private var isScrolled = false
     private static let commentLimit = 3, workLimit = 8
 
     var body: some View {
+        // The way out stays; the rest moves under it.
+        VStack(spacing: 0) {
+            IconButton(name: localized("프로필 닫기"), icon: "xmark", size: 12, action: close).padding(6).frame(maxWidth: .infinity, alignment: .trailing)
+                .overlay(alignment: .bottom) { Divider().opacity(isScrolled ? 1 : 0) }
+            content
+        }
+        .background { EscapeKey(action: escape) }
+        .accessibilityElement(children: .contain).accessibilityLabel(profile.person.name.isEmpty ? localized("프로필") : localized("\(profile.person.name) 프로필"))
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 head
@@ -30,11 +42,9 @@ struct ProfilePanel: View {
                     .buttonStyle(PressStyle()).frame(maxWidth: .infinity)
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 12).padding(.bottom, 12)
         }
-        .overlay(alignment: .topTrailing) { IconButton(name: localized("프로필 닫기"), icon: "xmark", size: 12, action: close).background(Color(nsColor: .windowBackgroundColor), in: .capsule).padding(6) }
-        .background { EscapeKey(action: escape) }
-        .accessibilityElement(children: .contain).accessibilityLabel(profile.person.name.isEmpty ? localized("프로필") : localized("\(profile.person.name) 프로필"))
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { isScrolled = $1 }
     }
 
     private var head: some View {
@@ -42,7 +52,7 @@ struct ProfilePanel: View {
             Avatar(name: profile.person.name, url: profile.person.avatar.map(AvatarURL.large), small: profile.person.avatar, size: 72)
             Text(profile.person.name.isEmpty ? localized("알 수 없는 사용자") : profile.person.name).redacted(reason: profile.isNaming ? .placeholder : []).scaledFont(16, .semibold).multilineTextAlignment(.center).textSelection(.enabled).accessibilityAddTraits(.isHeader)
         }
-        .frame(maxWidth: .infinity).padding(.top, 8).padding(.bottom, 4)
+        .frame(maxWidth: .infinity).padding(.bottom, 4)
     }
 
     // MARK: In this issue

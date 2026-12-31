@@ -18,11 +18,11 @@ struct VersionSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if hasName { Text(version.name).scaledFont(isHead ? 16 : 12, isHead ? .semibold : .medium).lineLimit(isHead ? 3 : 1).truncationMode(.middle) }
+            if hasName { Text(version.name).scaledFont(isHead ? 16 : 12, isHead ? .semibold : .medium).lineLimit(isHead ? 3 : 1).truncationMode(.middle).fixedSize(horizontal: false, vertical: isHead) }
             // While it loads, as high as what comes.
             if hasBar { bar(of: work) }
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(progress).scaledFont(11).monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let progress { Text(progress).scaledFont(11).monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 Spacer(minLength: 4)
                 if let time { Text(time.text).scaledFont(11, time.isLate ? .semibold : .regular).foregroundStyle(time.isLate ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).fixedSize() }
                 if !isHead { Image(systemName: "chevron.right").scaledFont(9, .semibold).foregroundStyle(.secondary).accessibilityHidden(true) }
@@ -32,9 +32,11 @@ struct VersionSummary: View {
         .accessibilityElement(children: .ignore).accessibilityLabel([version.name, progress, time?.text].compactMap { $0 }.joined(separator: ", "))
     }
 
-    private var progress: String {
+    private var progress: String? {
         if let work, work.issues != nil { return work.isCut ? localized("티켓 \(total)개 이상") : total == 0 ? localized("포함된 티켓이 없습니다") : localized("\(total)개 중 \(done)개 완료") }
-        return work?.error ?? localized("불러오는 중")
+        // The head does not scroll, and an error may be long: the panel tells it below.
+        if let error = work?.error { return isHead ? nil : error }
+        return localized("불러오는 중")
     }
 
     private var time: (text: String, isLate: Bool)? {
@@ -67,6 +69,7 @@ struct VersionPanel: View {
     let escape: () -> Void
     @State private var whole: Set<StatusGroup.ID> = []
     @State private var today = Date.now
+    @State private var isScrolled = false
     private static let limit = 8
 
     private var version: FixVersion { issue.details.releases.first { $0.id == shown.id } ?? shown }
@@ -74,15 +77,26 @@ struct VersionPanel: View {
     private var work: VersionWork? { model.work(in: version) }
 
     var body: some View {
+        // The head stays; only what is in the version moves under it.
+        VStack(spacing: 0) {
+            VersionSummary(version: version, work: work, today: today, isHead: true).padding(.horizontal, 20).padding(.top, 42).padding(.bottom, 12)
+                .overlay(alignment: .topTrailing) { IconButton(name: localized("수정 버전 닫기"), icon: "xmark", size: 12, action: close).padding(6) }
+                .overlay(alignment: .bottom) { Divider().opacity(isScrolled ? 1 : 0) }
+            content
+        }
+        .background { EscapeKey(action: escape) }
+        .onNewDay { today = .now }
+        .accessibilityElement(children: .contain).accessibilityLabel(localized("수정 버전 \(version.name)"))
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                VersionSummary(version: version, work: work, today: today, isHead: true).padding(.leading, 8).padding(.trailing, 8).padding(.top, 30).padding(.bottom, 4)
                 if let issues = work?.issues {
                     ForEach(StatusGroup.groups(issues)) { group in DetailCard { list(group).padding(5) } }
                     if work?.isCut == true { Text("최근에 바뀐 \(issues.count)개만 보여 줍니다.").scaledFont(11).foregroundStyle(.secondary).padding(.horizontal, 8) }
                 } else if work?.error == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 8) }
-                // With what was known above it; without, the head tells it.
-                if let error = work?.error, work?.issues != nil { Text(error).scaledFont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8) }
+                if let error = work?.error { Text(error).scaledFont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8) }
                 if work?.error != nil { Button("다시 시도") { model.retryVersion(version) }.controlSize(.small).padding(.horizontal, 8) }
                 if let url = model.client?.site.versionURL(version.id, ofIssue: issue.key) {
                     Button { openInBrowser(url) } label: {
@@ -91,12 +105,9 @@ struct VersionPanel: View {
                     .buttonStyle(PressStyle()).frame(maxWidth: .infinity)
                 }
             }
-            .padding(12)
+            .padding(.horizontal, 12).padding(.top, 2).padding(.bottom, 12)
         }
-        .overlay(alignment: .topTrailing) { IconButton(name: localized("수정 버전 닫기"), icon: "xmark", size: 12, action: close).background(Color(nsColor: .windowBackgroundColor), in: .capsule).padding(6) }
-        .background { EscapeKey(action: escape) }
-        .onNewDay { today = .now }
-        .accessibilityElement(children: .contain).accessibilityLabel(localized("수정 버전 \(version.name)"))
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { isScrolled = $1 }
     }
 
     @ViewBuilder private func list(_ group: StatusGroup) -> some View {

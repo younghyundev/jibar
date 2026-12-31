@@ -165,6 +165,24 @@ public struct JiraClient: Sendable {
         return Dictionary(reply.issues.map { ($0.key, $0.changelog?.histories ?? []) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// The latest changes of one issue. Jira lists the oldest first.
+    func log(of key: String) async throws -> IssueLog {
+        struct Reply: Decodable { let values: [IssueHistory]; let total: Int?; let isLast: Bool? }
+        func page(from start: Int) async throws -> Reply {
+            try decode(Reply.self, await send(request("rest/api/3/issue/\(key)/changelog", query: ["startAt": "\(start)", "maxResults": "\(IssueLog.limit)"])))
+        }
+        let first = try await page(from: 0), total = first.total ?? first.values.count
+        let isCut = total > IssueLog.limit, start = isCut ? total - IssueLog.limit : 0
+        var found = isCut ? [] : first.values, isLast = !isCut && first.isLast == true
+        // A page may be shorter than asked for.
+        for _ in 0..<IssueLog.limit where !isLast && start + found.count < total {
+            let next = try await page(from: start + found.count)
+            guard !next.values.isEmpty else { break }
+            found += next.values; isLast = next.isLast == true
+        }
+        return IssueLog(found, isCut: isCut)
+    }
+
     /// Who these issues are assigned to, by key. Neither an issue's links nor its subtasks tell that.
     func assignees(of keys: [String]) async throws -> [String: Assigned] {
         let keys = keys.compactMap(IssueQuery.key)
@@ -351,8 +369,8 @@ public struct JiraClient: Sendable {
 
     /// Throws `.unconfirmed` when Jira may have saved it without us hearing so. Jira's documentation doesn't
     /// mention `parentId`, so a reply is one only if the answer says so.
-    public func addComment(_ draft: Draft, to key: String, parentID: String? = nil) async throws -> Posted {
-        guard let body = draft.document else { throw JiraError.api(localized("댓글이 비어 있습니다.")) }
+    public func addComment(_ draft: Draft, images: [DraftImage] = [], to key: String, parentID: String? = nil) async throws -> Posted {
+        guard let body = draft.document(with: images) else { throw JiraError.api(localized("댓글이 비어 있습니다.")) }
         var content: [String: Any] = ["body": body]
         if let parentID { content["parentId"] = Int(parentID) ?? parentID }
         var request = request("rest/api/3/issue/\(key)/comment")
@@ -378,15 +396,25 @@ public struct JiraClient: Sendable {
         } catch JiraError.notFound { throw JiraError.comment(localized("댓글을 찾을 수 없습니다. 이미 지워졌거나 권한이 없습니다.")) }
     }
 
+    /// Throws when the comment is gone or isn't as it was read.
+    func checkComment(_ id: String, of key: String, updated: String?) async throws {
+        try await aboutComment { _ = try await unchangedComment(at: "rest/api/3/issue/\(key)/comment/\(id)", updated: updated) }
+    }
+
+    private func unchangedComment(at path: String, updated: String?) async throws -> [String: Any] {
+        guard let now = Self.object(try await send(request(path))) else { throw JiraError.badResponse }
+        guard let updated, now["updated"] as? String == updated else {
+            throw JiraError.comment(localized("그사이 이 댓글이 다른 곳에서 바뀌었습니다. 쓰던 글을 복사해 두고 수정을 취소한 뒤 다시 시작하세요."))
+        }
+        return now
+    }
+
     /// `updated` is what the comment said when it was read; one changed since then is left alone.
-    public func updateComment(_ id: String, of key: String, updated: String?, draft: Draft) async throws {
-        guard let body = draft.document else { throw JiraError.comment(localized("댓글이 비어 있습니다.")) }
+    public func updateComment(_ id: String, of key: String, updated: String?, draft: Draft, images: [DraftImage] = []) async throws {
+        guard let body = draft.document(with: images) else { throw JiraError.comment(localized("댓글이 비어 있습니다.")) }
         let path = "rest/api/3/issue/\(key)/comment/\(id)"
         try await aboutComment {
-            guard let now = Self.object(try await send(request(path))) else { throw JiraError.badResponse }
-            guard let updated, now["updated"] as? String == updated else {
-                throw JiraError.comment(localized("그사이 이 댓글이 다른 곳에서 바뀌었습니다. 쓰던 글을 복사해 두고 수정을 취소한 뒤 다시 시작하세요."))
-            }
+            let now = try await unchangedComment(at: path, updated: updated)
             var content: [String: Any] = ["body": body]
             // Sent back so a comment only some may read stays so. A reply has its parent's, and Jira refuses one with it.
             if let visibility = now["visibility"] as? [String: Any], Self.parentID(now) == nil { content["visibility"] = visibility }
@@ -495,6 +523,43 @@ public struct JiraClient: Sendable {
         return try decode(Reply.self, await send(request("rest/api/3/label", query: ["maxResults": "1000"]))).values
     }
 
+    // MARK: Attachments
+
+    /// Puts the file on the issue and gives its ID. Throws `.unconfirmed` when it may be there without us hearing so.
+    func attach(_ image: DraftImage, to key: String, progress: @escaping @Sendable (Double) -> Void) async throws -> String {
+        let boundary = "jibar-\(UUID().uuidString)"
+        var request = request("rest/api/3/issue/\(key)/attachments")
+        request.httpMethod = "POST"
+        // Jira looks at the file before it answers.
+        request.timeoutInterval = 90
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        // Without it Jira takes a form for a forged one.
+        request.setValue("no-check", forHTTPHeaderField: "X-Atlassian-Token")
+        let form = image.form(boundary: boundary)
+        do {
+            let (data, _) = try await exchange(request, isWrite: true) { try await transport.upload($0, form, progress: progress) }
+            guard let files = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]], let id = files.first?["id"] as? String, Self.isNumber(id) else { throw JiraError.unconfirmed }
+            return id
+        } catch JiraError.server { throw JiraError.unconfirmed
+        } catch JiraError.forbidden { throw JiraError.comment(localized("이 티켓에 파일을 첨부할 권한이 없습니다.")) }
+    }
+
+    /// The ID by which a document names an attachment. Only the address Jira sends to for the file has it.
+    func mediaID(ofAttachment id: String) async throws -> String {
+        let (_, response) = try await exchange(request("rest/api/3/attachment/content/\(id)"), isWrite: false, takesRedirect: true) { (Data(), try await transport.head(of: $0)) }
+        guard let address = response.value(forHTTPHeaderField: "Location"), let media = URL(string: address)?.path().firstMatch(of: /\/file\/([0-9a-fA-F-]{36})(?:\/|$)/) else {
+            throw JiraError.comment(localized("Jira가 이미지의 주소를 알려 주지 않았습니다."))
+        }
+        return String(media.output.1)
+    }
+
+    func removeAttachment(_ id: String) async throws {
+        var request = request("rest/api/3/attachment/\(id)")
+        request.httpMethod = "DELETE"
+        _ = try await send(request, isWrite: true)
+    }
+
     // MARK: Images
 
     /// An image of this site for the issue page. The page names it with `IssuePage.imageScheme`.
@@ -526,7 +591,7 @@ public struct JiraClient: Sendable {
         return try await exchange(request, isWrite: isWrite, with: transport.send).0
     }
 
-    private func exchange(_ request: URLRequest, isWrite: Bool,
+    private func exchange(_ request: URLRequest, isWrite: Bool, takesRedirect: Bool = false,
                           with send: (URLRequest) async throws -> (Data, HTTPURLResponse)) async throws -> (Data, HTTPURLResponse) {
         var request = request
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
@@ -540,9 +605,11 @@ public struct JiraClient: Sendable {
         }
         switch response.statusCode {
         case 200..<300: return (data, response)
+        case 300..<400 where takesRedirect: return (data, response)
         case 401: throw JiraError.unauthorized
         case 403: throw JiraError.forbidden
         case 404: throw JiraError.notFound
+        case 413: throw JiraError.comment(localized("이 사이트가 받는 크기보다 큽니다."))
         case 429:
             let wait = response.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? 120
             throw JiraError.rateLimited(retryAfter: min(max(wait, 1), 3600))

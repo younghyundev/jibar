@@ -4,6 +4,10 @@ public protocol Transport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
     /// A GET that gives up on anything but an image of at most `limit` bytes, before reading it all.
     func image(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse)
+    /// Sends `body`, and tells how much of it has gone, from 0 to 1.
+    func upload(_ request: URLRequest, _ body: Data, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse)
+    /// Only the head of the answer. A redirect is the answer then, and isn't followed.
+    func head(of request: URLRequest) async throws -> HTTPURLResponse
 }
 
 public final class NetworkTransport: NSObject, Transport, URLSessionTaskDelegate {
@@ -45,6 +49,31 @@ public final class NetworkTransport: NSObject, Transport, URLSessionTaskDelegate
             }
         }
         return (data, http)
+    }
+
+    public func upload(_ request: URLRequest, _ body: Data, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await session.upload(for: request, from: body, delegate: Staying(progress: progress))
+        guard let http = response as? HTTPURLResponse else { throw JiraError.badResponse }
+        return (data, http)
+    }
+
+    public func head(of request: URLRequest) async throws -> HTTPURLResponse {
+        let (bytes, response) = try await session.bytes(for: request, delegate: Staying { _ in })
+        bytes.task.cancel()
+        guard let http = response as? HTTPURLResponse else { throw JiraError.badResponse }
+        return http
+    }
+
+    /// For a request that goes nowhere else.
+    private final class Staying: NSObject, URLSessionTaskDelegate {
+        private let progress: @Sendable (Double) -> Void
+        init(progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData sent: Int64, totalBytesSent all: Int64, totalBytesExpectedToSend expected: Int64) {
+            if expected > 0 { progress(min(Double(all) / Double(expected), 1)) }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

@@ -24,6 +24,7 @@ struct DetailsPanel: View {
                 versions
                 fields
                 facts.padding(.horizontal, 4)
+                history
             }
             .disabled(model.saving(issue.key) != nil)
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -176,6 +177,14 @@ struct DetailsPanel: View {
         let long = [issue.type.map { localized("유형: \($0)") }, details.created.map { localized("만든 때: \(longTime($0))") }, issue.updated.map { localized("바뀐 때: \(longTime($0))") }].compactMap { $0 }
         return Text(short.joined(separator: " · ")).scaledFont(11).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             .help(long.joined(separator: "\n")).accessibilityLabel(long.joined(separator: ", "))
+    }
+
+    private var history: some View {
+        Button(action: model.showLog) {
+            HStack(spacing: 5) { Text("변경 이력"); Image(systemName: "chevron.right").scaledFont(9, .semibold).accessibilityHidden(true) }
+                .scaledFont(12).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.vertical, 4)
+        }
+        .buttonStyle(PressStyle()).padding(.leading, -2).help("누가 언제 무엇을 바꿨는지 보기")
     }
 
     private func names(_ choices: [Choice]) -> String? { choices.isEmpty ? nil : choices.map(\.name).joined(separator: ", ") }

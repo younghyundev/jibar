@@ -10,6 +10,8 @@ private final class Files: Transport, @unchecked Sendable {
 
     func on(_ url: URL, status: Int = 200, _ data: Data) { lock.withLock { answers[url] = (status, data) } }
     var asked: [URL] { lock.withLock { log } }
+    func upload(_ request: URLRequest, _ body: Data, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) { throw URLError(.unsupportedURL) }
+    func head(of request: URLRequest) async throws -> HTTPURLResponse { throw URLError(.unsupportedURL) }
     func image(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) { try await send(request) }
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let answer = lock.withLock { log.append(request.url!); return answers[request.url!] }

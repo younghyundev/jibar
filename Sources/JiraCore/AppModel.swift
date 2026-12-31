@@ -89,6 +89,11 @@ public final class AppModel {
     public var isAwaitingHits: Bool { query != answered }
     /// Unsent comments, so switching issues loses nothing.
     private var drafts: [CommentSlot: Draft] = [:]
+    private var images: [CommentSlot: [DraftImage]] = [:]
+    /// How much of each image has gone, from 0 to 1, while a comment is sent.
+    public private(set) var uploaded: [DraftImage.ID: Double] = [:]
+    private var pending: [ImagePlace: CommentSlot] = [:]
+    @ObservationIgnored private var titles: [CommentSlot: TitleDraft] = [:]
     private var sending: Set<CommentSlot> = []
     private var sendErrors: [CommentSlot: String] = [:]
     private var replies: [CommentSlot: Reply] = [:]
@@ -143,7 +148,14 @@ public final class AppModel {
     /// Issues changed here a moment ago, as Jira had them then: its search takes a while to know.
     private var justChanged: [String: (issue: Issue, at: Date)] = [:]
     /// Something stands in the place of the open issue's details.
-    public var hasAside: Bool { profile != nil || version != nil }
+    public var hasAside: Bool { profile != nil || version != nil || log != nil }
+    /// What was changed in the open issue, while that is asked for.
+    public private(set) var log: IssueLog?
+    @ObservationIgnored private var logging: Task<Void, Never>?
+    /// How the issue was when its changes were read.
+    @ObservationIgnored private var logged: Date?
+    /// The title is being written on the page, which then isn't changed under it.
+    @ObservationIgnored public var isWritingTitle = false
     @ObservationIgnored private var profiling: Task<Void, Never>?
     /// Those who were looked up, as comments only mention them.
     private var lookedUp: [String: Colleague] = [:]
@@ -245,7 +257,7 @@ public final class AppModel {
 
     /// Reads the open issue again without a word: what others write appears while it is looked at. Not while it is changed here.
     public func catchUp() async {
-        func isFree() -> Bool { edits.isEmpty && sending.isEmpty && deleting.isEmpty && linking == 0 && open?.isLoading == false }
+        func isFree() -> Bool { edits.isEmpty && sending.isEmpty && deleting.isEmpty && linking == 0 && !isWritingTitle && open?.isLoading == false }
         guard phase == .ready, quietUntil <= .now, isFree(), Date.now.timeIntervalSince(issueLook) > Self.shortest / 2, isIssueInSight() else { return }
         // What couldn't be read is asked for in full.
         guard open?.error == nil, let client, let link = open?.link, let issue = open?.issue, let comments = open?.comments else { return reloadIssue() }
@@ -275,7 +287,7 @@ public final class AppModel {
         await pause.value
     }
 
-    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel(); reacting?.cancel(); assigning?.cancel(); versionLoads.values.forEach { $0.cancel() }; profiling?.cancel(); naming?.cancel(); previewing.values.forEach { $0.cancel() }; previewing = [:] }
+    private func stop() { polling?.cancel(); pause?.cancel(); loading?.cancel(); reacting?.cancel(); assigning?.cancel(); versionLoads.values.forEach { $0.cancel() }; profiling?.cancel(); logging?.cancel(); naming?.cancel(); previewing.values.forEach { $0.cancel() }; previewing = [:] }
 
     // MARK: List
 
@@ -565,7 +577,7 @@ public final class AppModel {
     /// Whether the field is free. Never into what is being written, nor to whom that goes.
     public func canResume(_ key: String) -> Bool {
         let slot = newSlot(key)
-        return editing[slot] == nil && drafts[slot] == nil && replies[slot] == nil && !isBusy(slot)
+        return editing[slot] == nil && !isBegun(slot) && replies[slot] == nil && !isBusy(slot)
     }
 
     public func resume(_ answer: Unsent, in key: String) {
@@ -847,6 +859,7 @@ public final class AppModel {
 
     /// How far the open issue's versions are.
     private func lookAtVersions() {
+        if log != nil, log?.error != nil || logged != open?.issue?.updated { lookAtLog() }
         for version in open?.issue?.details.releases ?? [] { lookAtWork(in: version.id) }
     }
 
@@ -872,7 +885,7 @@ public final class AppModel {
     /// Shows someone beside the open issue, until another issue is opened. Asking for the same one again looks again.
     public func showProfile(of id: String) {
         guard client != nil, open?.issue != nil, Colleague.isAccount(id) else { return }
-        profiling?.cancel(); version = nil
+        closeAside(keepsProfile: true)
         let person = people[id] ?? lookedUp[id] ?? Colleague(id: id, name: "")
         profile = Profile(person: person, work: profile?.person.id == id ? profile?.work : nil, isNaming: person.name.isEmpty && !unknown.contains(id) && quietUntil <= .now)
         profiling = Task {
@@ -881,7 +894,44 @@ public final class AppModel {
         }
     }
 
-    public func closeAside() { profiling?.cancel(); profile = nil; version = nil }
+    public func closeAside() { closeAside(keepsProfile: false) }
+
+    private func closeAside(keepsProfile: Bool) {
+        profiling?.cancel(); logging?.cancel()
+        if !keepsProfile { profile = nil }
+        version = nil; log = nil; logged = nil
+    }
+
+    // MARK: Changes
+
+    /// Shows what was changed in the open issue beside it, as `showProfile` does.
+    public func showLog() {
+        guard client != nil, open?.issue != nil else { return }
+        closeAside()
+        log = IssueLog()
+        lookAtLog()
+    }
+
+    public func retryLog() { log?.error = nil; lookAtLog() }
+
+    private func lookAtLog() {
+        guard let client, let issue = open?.issue else { return }
+        logging?.cancel()
+        let session = session
+        logging = Task {
+            do {
+                let quiet = quietUntil.timeIntervalSinceNow
+                if quiet > 0 { throw JiraError.rateLimited(retryAfter: quiet) }
+                let found = try await client.log(of: issue.key)
+                if !Task.isCancelled, session == self.session, open?.issue?.key == issue.key { log = found; logged = issue.updated }
+            } catch {
+                guard !Task.isCancelled, session == self.session else { return }
+                wait(asAskedIn: error)
+                // What was read stays.
+                log?.error = error.localizedDescription
+            }
+        }
+    }
 
     // MARK: Versions
 
@@ -1095,11 +1145,12 @@ public final class AppModel {
 
     /// Saves one change, then reads the issue again to show what Jira made of it. `issue` and `account` are
     /// those the change was chosen for: another may be open by the time this runs.
-    public func edit(_ edit: Edit, of issue: Issue, account: String) async {
-        guard let client, client.account == account else { return }
+    @discardableResult
+    public func edit(_ edit: Edit, of issue: Issue, account: String) async -> Bool {
+        guard let client, client.account == account else { return false }
         let slot = CommentSlot(account: account, key: issue.key)
         // One at a time, also when the issue was left and opened again meanwhile.
-        guard edits[slot] == nil else { return }
+        guard edits[slot] == nil else { return false }
         edits[slot] = edit; editErrors[slot] = nil
         defer { edits[slot] = nil }
         do {
@@ -1111,7 +1162,10 @@ public final class AppModel {
         } catch {
             editErrors[slot] = localized("바꾸지 못했습니다. \(error.localizedDescription)")
         }
-        guard self.client?.account == account else { return }
+        let isSaved = editErrors[slot] == nil
+        // The page it was written on may be gone by now.
+        if isSaved, case .title = edit { titles[slot] = nil }
+        guard self.client?.account == account else { return isSaved }
         forgetVersions(of: issue, edit)
         // Jira's key differs from the link's when the issue has moved to another project.
         if open?.issue?.key == issue.key || open?.link.key == issue.key {
@@ -1120,7 +1174,12 @@ public final class AppModel {
             if self.client?.account == account, let now = open?.issue, now.key == issue.key { justChanged[now.key] = (now, .now) }
         } else { lookAtVersions() } // What was on its way for the issue that is open now was let go too.
         if work != nil || isLoadingWork { await refreshWork(again: true) }
+        return isSaved
     }
+
+    /// Of an issue, when it was being written last. It outlives the page it was written on.
+    public func titleDraft(of key: String, account: String) -> TitleDraft? { titles[CommentSlot(account: account, key: key)] }
+    public func keepTitle(_ draft: TitleDraft?, of key: String, account: String) { titles[CommentSlot(account: account, key: key)] = draft?.text == draft?.was ? nil : draft }
 
     /// People by name; with a key, only those the issue can be given to.
     public func people(_ name: String, assignableTo key: String?) async throws -> [Choice] {
@@ -1213,7 +1272,7 @@ public final class AppModel {
     }
 
     /// Something written here would be lost with the app.
-    public var hasDrafts: Bool { !drafts.isEmpty || !unsent.isEmpty }
+    public var hasDrafts: Bool { !drafts.isEmpty || !images.isEmpty || !pending.isEmpty || !titles.isEmpty || !unsent.isEmpty }
     public func draft(_ key: String) -> Draft { drafts[slot(key)] ?? Draft() }
     /// What is being sent stays as it is, with its mentions and the comment it answers, until Jira has answered.
     public func setDraft(_ draft: Draft, for key: String) {
@@ -1227,7 +1286,76 @@ public final class AppModel {
         return deleting.contains(CommentSlot(account: slot.account, key: slot.key, comment: reply.parentID))
     }
     public func sendError(_ key: String) -> String? { sendErrors[slot(key)] }
-    public func canSend(_ key: String) -> Bool { !isSending(key) && !draft(key).text.allSatisfy(\.isWhitespace) }
+    public func canSend(_ key: String) -> Bool { !isSending(key) && !isReading(key) && (!draft(key).text.allSatisfy(\.isWhitespace) || !images(key).isEmpty) }
+    private func isBegun(_ slot: CommentSlot) -> Bool { drafts[slot] != nil || images[slot] != nil || pending.values.contains(slot) }
+
+    // MARK: Images
+
+    /// Those that go with what is being written.
+    public func images(_ key: String) -> [DraftImage] { images[slot(key)] ?? [] }
+
+    /// Asked for before images are read, which takes a while. Nil when nothing can be put in now. Until `add` nothing is sent, and what is written stays about the same comment.
+    public func awaitImages(for key: String) -> ImagePlace? {
+        let slot = slot(key), place = ImagePlace()
+        guard client != nil, !isBusy(slot) else { return nil }
+        pending[place] = slot
+        return place
+    }
+    public func isReading(_ key: String) -> Bool { pending.values.contains(slot(key)) }
+
+    /// `refusal` is for what no image could be made of. When the comment was given up meanwhile, so are its images.
+    public func add(_ new: [DraftImage], to place: ImagePlace, refusal: String? = nil) {
+        guard let slot = pending.removeValue(forKey: place) else { return }
+        let all = (images[slot] ?? []) + new
+        images[slot] = all.isEmpty ? nil : Array(all.prefix(DraftImage.countLimit))
+        sendErrors[slot] = refusal ?? (all.count > DraftImage.countLimit ? localized("이미지는 한 번에 \(DraftImage.countLimit)개까지 넣을 수 있습니다.") : nil)
+    }
+
+    public func removeImage(_ id: DraftImage.ID, from key: String) {
+        let slot = slot(key)
+        guard !isBusy(slot), let image = images[slot]?.first(where: { $0.id == id }) else { return }
+        images[slot]?.removeAll { $0.id == id }
+        if images[slot]?.isEmpty == true { images[slot] = nil }
+        discard([image], of: slot)
+    }
+
+    /// Takes back what was uploaded for a comment that then wasn't saved.
+    private func discard(_ images: [DraftImage], of slot: CommentSlot) {
+        let files = images.filter { !$0.isDoubted }.compactMap(\.attachment)
+        guard !files.isEmpty, let client, client.account == slot.account else { return }
+        Task {
+            var isLeft = false
+            for file in files { do { try await client.removeAttachment(file) } catch JiraError.notFound {} catch { isLeft = true } }
+            // Where it is seen.
+            let new = CommentSlot(account: slot.account, key: slot.key)
+            if isLeft { sendErrors[slot.comment != nil && editing[new] == slot.comment ? slot : new] = localized("먼저 올라간 이미지를 지우지 못했습니다. 티켓의 첨부 파일에 남아 있습니다.") }
+        }
+    }
+
+    /// Uploads those that aren't there yet, one after another. Each keeps what it has got when a later one fails.
+    private func upload(for slot: CommentSlot, with client: JiraClient) async throws -> [DraftImage] {
+        for image in images[slot] ?? [] { uploaded[image.id] = image.media == nil ? 0 : 1 }
+        for image in images[slot] ?? [] where image.media == nil {
+            func keep(_ change: (inout DraftImage) -> Void) { if let place = images[slot]?.firstIndex(where: { $0.id == image.id }) { change(&images[slot]![place]) } }
+            do {
+                var file = image.attachment
+                if file == nil {
+                    file = try await client.attach(image, to: slot.key) { [weak self] share in
+                        Task { @MainActor in if let self, self.sending.contains(slot) { self.uploaded[image.id] = max(self.uploaded[image.id] ?? 0, share) } }
+                    }
+                    keep { $0.attachment = file }
+                }
+                let media = try await client.mediaID(ofAttachment: file!)
+                keep { $0.media = media }
+                uploaded[image.id] = 1
+            } catch JiraError.unconfirmed {
+                throw JiraError.comment(localized("이미지가 올라갔는지 확인하지 못했습니다. 다시 보내면 티켓에 같은 파일이 두 번 첨부될 수 있습니다."))
+            } catch {
+                throw JiraError.comment(localized("이미지를 올리지 못했습니다. \(error.localizedDescription)"))
+            }
+        }
+        return images[slot] ?? []
+    }
 
     public func reply(_ key: String) -> Reply? { replies[slot(key)] }
     public func cancelReply(_ key: String) { if !isSending(key) { replies[slot(key)] = nil } }
@@ -1241,7 +1369,7 @@ public final class AppModel {
         editing[base] = nil
         wantsFocus = true
         // Written for one comment, perhaps one that only some may read, it must not turn into an answer to another.
-        if let old = replies[base], old.parentID != root, drafts[base] != nil {
+        if let old = replies[base], old.parentID != root, isBegun(base) {
             sendErrors[base] = localized("다른 댓글에 쓰던 답글이 있습니다. 보내거나 취소한 뒤 다시 누르세요.")
             return
         }
@@ -1260,28 +1388,29 @@ public final class AppModel {
     public func startEdit(of id: String) {
         guard let key = open?.link.key, !isSending(key), let comment = own(id) else { return }
         let target = CommentSlot(account: newSlot(key).account, key: key, comment: id)
-        guard !isBusy(target), drafts[target] != nil || comment.draft != nil else { return }
+        guard !isBusy(target), isBegun(target) || comment.draft != nil else { return }
         editing[newSlot(key)] = id
         wantsFocus = true
-        guard drafts[target] == nil, let draft = comment.draft else { return }
+        guard !isBegun(target), let draft = comment.draft else { return }
         drafts[target] = draft; editedSince[target] = comment.updated
     }
 
     /// A change begun here, though by now the comment has something in it the field can't write.
     public func hasChange(of id: String) -> Bool {
         guard let key = open?.link.key else { return false }
-        return drafts[CommentSlot(account: newSlot(key).account, key: key, comment: id)] != nil
+        return isBegun(CommentSlot(account: newSlot(key).account, key: key, comment: id))
     }
 
     /// Drops the change; the new comment's text comes back.
     public func cancelEdit(_ key: String) {
         guard !isSending(key), editing[newSlot(key)] != nil else { return }
+        discard(images(key), of: slot(key))
         forget(slot(key))
         editing[newSlot(key)] = nil
     }
 
     private func forget(_ slot: CommentSlot) {
-        drafts[slot] = nil; sendErrors[slot] = nil; editedSince[slot] = nil
+        drafts[slot] = nil; images[slot] = nil; pending = pending.filter { $0.value != slot }; sendErrors[slot] = nil; editedSince[slot] = nil
     }
 
     /// True once after a reply or a change was asked for.
@@ -1297,7 +1426,7 @@ public final class AppModel {
         slot.comment = id
         guard !isBusy(slot), !isBusy(base) else { return }
         // Without its comment the reply would go out as a new one, perhaps to more people.
-        if replies[base]?.parentID == id, drafts[base] != nil {
+        if replies[base]?.parentID == id, isBegun(base) {
             sendErrors[self.slot(key)] = localized("이 댓글에 쓰던 답글이 있습니다. 답글을 보내거나 취소한 뒤 지우세요.")
             return
         }
@@ -1305,6 +1434,7 @@ public final class AppModel {
         defer { deleting.remove(slot) }
         do {
             try await client.deleteComment(id, of: key)
+            discard(images[slot] ?? [], of: slot)
             forget(slot)
             if editing[base] == id { editing[base] = nil }
             if replies[base]?.parentID == id { replies[base] = nil }
@@ -1320,29 +1450,33 @@ public final class AppModel {
 
     public func sendComment(to key: String) async {
         guard canSend(key), let client else { return }
-        let slot = slot(key), draft = draft(key), reply = replies[slot]
+        let slot = slot(key), draft = draft(key), reply = replies[slot], shown = images(key).map(\.id)
         sending.insert(slot)
         sendErrors[slot] = nil
-        defer { sending.remove(slot) }
+        defer { sending.remove(slot); shown.forEach { uploaded[$0] = nil } }
         do {
+            // Else the files would be on the issue already when the comment turns out to be changed elsewhere.
+            if let id = slot.comment, !images(key).isEmpty { try await client.checkComment(id, of: key, updated: editedSince[slot] ?? nil) }
+            let images = try await upload(for: slot, with: client)
             if let id = slot.comment {
-                try await client.updateComment(id, of: key, updated: editedSince[slot] ?? nil, draft: draft)
+                try await client.updateComment(id, of: key, updated: editedSince[slot] ?? nil, draft: draft, images: images)
                 forget(slot)
                 let base = CommentSlot(account: slot.account, key: key)
                 if editing[base] == id { editing[base] = nil }
                 if self.client?.account == slot.account, open?.link.key == key { open?.focus = id; reloadIssue() }
                 return
             }
-            let posted = try await client.addComment(draft, to: key, parentID: reply?.parentID)
+            let posted = try await client.addComment(draft, images: images, to: key, parentID: reply?.parentID)
             if self.client?.account == slot.account, open?.link.key == key {
                 open?.focus = posted.id; reloadIssue()
                 // The text leaves the field as the comment appears.
                 await commentsRead()
             }
-            drafts[slot] = nil; replies[slot] = nil
+            forget(slot); replies[slot] = nil
             if let reply, posted.parentID != reply.parentID { sendErrors[slot] = localized("올라갔지만 Jira가 답글이 아닌 새 댓글로 저장했습니다.") }
         } catch {
             sendErrors[slot] = error.localizedDescription
+            if case JiraError.unconfirmed = error { images[slot] = images[slot]?.map { var image = $0; image.isDoubted = true; return image } }
             // It may have been changed elsewhere; starting again needs what it says now.
             if slot.comment != nil, self.client?.account == slot.account, open?.link.key == key { reloadIssue() }
         }

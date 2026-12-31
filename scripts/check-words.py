@@ -58,7 +58,7 @@ def read_literal(line: bytes, start: int) -> tuple[int, set[int]]:
 def plain_literals(listed: set[Place]) -> list[str]:
     found = []
     for file in sorted(ROOT.glob("Sources/**/*.swift")):
-        if file.name == "DemoTransport.swift":
+        if file.name in ("DemoTransport.swift", "DemoStore.swift"):
             continue
         for number, line in enumerate(file.read_text().splitlines(), 1):
             if line.strip().startswith(("//", "/*")) or any(text in line for text in NOT_WORDS):

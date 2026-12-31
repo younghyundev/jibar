@@ -1,6 +1,7 @@
 import AppKit
 import JiraCore
 import SwiftUI
+import WebKit
 
 /// A person in the place of the details: what they did in this issue, and what else they have to do.
 struct ProfilePanel: View {
@@ -25,7 +26,7 @@ struct ProfilePanel: View {
                 .overlay(alignment: .bottom) { Divider().opacity(isScrolled ? 1 : 0) }
             content
         }
-        .background { EscapeKey(action: escape) }
+        .background { EscapeKey(yields: { model.isWritingTitle }, action: escape) }
         .accessibilityElement(children: .contain).accessibilityLabel(profile.person.name.isEmpty ? localized("프로필") : localized("\(profile.person.name) 프로필"))
     }
 
@@ -167,14 +168,17 @@ struct ProfilePanel: View {
 
 /// Esc in this window, but not while something is written: there it has a meaning of its own.
 struct EscapeKey: NSViewRepresentable {
+    /// Something is written on the page, which looks like no text field from here.
+    let yields: () -> Bool
     let action: () -> Void
 
     func makeNSView(context: Context) -> Listener { Listener() }
-    func updateNSView(_ view: Listener, context: Context) { view.action = action }
+    func updateNSView(_ view: Listener, context: Context) { view.action = action; view.yields = yields }
     static func dismantleNSView(_ view: Listener, coordinator: ()) { view.stop() }
 
     final class Listener: NSView {
         var action: () -> Void = {}
+        var yields: () -> Bool = { false }
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -182,7 +186,7 @@ struct EscapeKey: NSViewRepresentable {
             stop()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, event.keyCode == 53, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]), let window, event.window === window, window.attachedSheet == nil, !(window.firstResponder is NSText) else { return event }
+                guard let self, event.keyCode == 53, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]), let window, event.window === window, window.attachedSheet == nil, !(window.firstResponder is NSText), !(window.firstResponder is WKWebView && yields()) else { return event }
                 action()
                 return nil
             }

@@ -214,8 +214,8 @@ final class Session {
     private func restart(after prepare: () -> Bool, failed: () -> Void) {
         if model.hasDrafts {
             let alert = NSAlert()
-            alert.messageText = localized("쓰던 댓글이 있습니다")
-            alert.informativeText = localized("지금 다시 시작하면 보내지 않은 댓글이 사라집니다.")
+            alert.messageText = localized("쓰던 글이 있습니다")
+            alert.informativeText = localized("지금 다시 시작하면 보내지 않은 댓글과 저장하지 않은 제목이 사라집니다.")
             alert.addButton(withTitle: localized("취소")); alert.addButton(withTitle: localized("다시 시작")).hasDestructiveAction = true
             NSApp.activate()
             guard alert.runModal() == .alertSecondButtonReturn else { return }

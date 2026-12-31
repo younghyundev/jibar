@@ -147,7 +147,7 @@ private let detailedJSON = """
         model.openIssue(IssueLink(key: "AB-1"))
         await model.edit(.due("2026-12-30"), of: issue, account: account)
         #expect(model.saving("AB-1") == .due(nil))
-        await first.value
+        _ = await first.value
         #expect(transport.requests("PUT /rest/api/3/issue/AB-1").count == 1 && model.saving("AB-1") == nil)
     }
 
@@ -209,7 +209,7 @@ private let detailedJSON = """
         let first = Task { await model.refreshWork() }
         #expect(await waitUntil { transport.requests("/rest/api/3/search/jql").count == before + 1 })
         await model.refreshWork(again: true)
-        await first.value
+        _ = await first.value
         #expect(transport.requests("/rest/api/3/search/jql").count == before + 2)
     }
 

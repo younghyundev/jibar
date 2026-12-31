@@ -135,7 +135,9 @@ struct DocumentWriter {
         case "media":
             // An image from another site isn't loaded: it would tell that site who reads this.
             if attrs["type"] as? String == "external" { return link(attrs["url"] as? String ?? "") }
-            return file(try nextFile(), inline: false)
+            // With its size the page keeps room for it, and nothing moves when it comes.
+            let size = ["width", "height"].compactMap { name in number(name).flatMap { (1...20000).contains($0) ? " \(name)=\"\(Int($0))\"" : nil } }
+            return file(try nextFile(), inline: false, size: size.count == 2 ? size.joined() : "")
         default: throw Unsupported()
         }
     }
@@ -148,9 +150,9 @@ struct DocumentWriter {
         return attachments[filesUsed]
     }
 
-    private func file(_ file: Attachment, inline: Bool) -> String {
+    private func file(_ file: Attachment, inline: Bool, size: String = "") -> String {
         let name = HTML.escape(file.name)
-        if file.isImage, !inline { return "<img alt=\"\(name)\" src=\"\(IssuePage.imageScheme)://\(site.host)/\(file.path)\">" }
+        if file.isImage, !inline { return "<img alt=\"\(name)\" src=\"\(IssuePage.imageScheme)://\(site.host)/\(file.path)\"\(size)>" }
         return "<a class=\"file\" href=\"https://\(site.host)/\(file.path)\">\(name.isEmpty ? localized("첨부 파일") : name)</a>"
     }
 

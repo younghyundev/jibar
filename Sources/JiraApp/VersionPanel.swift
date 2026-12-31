@@ -84,7 +84,7 @@ struct VersionPanel: View {
                 .overlay(alignment: .bottom) { Divider().opacity(isScrolled ? 1 : 0) }
             content
         }
-        .background { EscapeKey(action: escape) }
+        .background { EscapeKey(yields: { model.isWritingTitle }, action: escape) }
         .onNewDay { today = .now }
         .accessibilityElement(children: .contain).accessibilityLabel(localized("수정 버전 \(version.name)"))
     }

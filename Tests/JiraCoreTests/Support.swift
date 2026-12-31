@@ -25,6 +25,19 @@ final class FakeTransport: Transport, @unchecked Sendable {
 
     func image(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) { try await send(request) }
 
+    func upload(_ request: URLRequest, _ body: Data, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
+        var request = request
+        request.httpBody = body
+        progress(0.5)
+        return try await send(request)
+    }
+
+    /// With a status of 303 the answer is where it sends to.
+    func head(of request: URLRequest) async throws -> HTTPURLResponse {
+        let (data, response) = try await send(request)
+        return HTTPURLResponse(url: request.url!, statusCode: response.statusCode, httpVersion: nil, headerFields: ["Location": String(decoding: data, as: UTF8.self)])!
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let answer = lock.withLock { log.append(request); return answers[Self.key(request)] }
         let (status, body) = try answer?(request) ?? (404, "{}")

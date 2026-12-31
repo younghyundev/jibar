@@ -24,6 +24,10 @@ final class EditorState {
     @ObservationIgnored weak var view: DraftView?
     @ObservationIgnored var fontSize: CGFloat = 13
     @ObservationIgnored var write: (Draft) -> Void = { _ in }
+    /// Images that are pasted or dropped here.
+    @ObservationIgnored var take: ([ImageImport.Source]) -> Void = { _ in }
+    /// Images are held over the field.
+    var isTarget = false
     /// The draft as the view has it.
     @ObservationIgnored private(set) var shown = Draft()
     /// Closed with esc; stays so until another "@".

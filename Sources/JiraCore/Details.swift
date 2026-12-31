@@ -73,7 +73,7 @@ extension [Move] {
 
 /// What the side panel shows about an issue, and what of it may be changed.
 public struct Details: Equatable, Sendable {
-    public enum Field: Hashable, Sendable { case assignee, reporter, priority, labels, components, versions, start, due }
+    public enum Field: Hashable, Sendable { case title, assignee, reporter, priority, labels, components, versions, start, due }
 
     public var assignee: Choice?
     public var reporter: Choice?
@@ -94,6 +94,7 @@ public struct Details: Equatable, Sendable {
     /// Whether links can be added and removed here.
     public var canLink = false
     public var created: Date?
+    public var creator: Choice?
 
     public var editable: Set<Field> = []
     public var priorities: [Choice] = []
@@ -119,6 +120,8 @@ extension [Hit] {
 /// One change to an issue. Those to lists add or remove a single item, so what others changed meanwhile stays.
 public enum Edit: Equatable, Sendable {
     case move(Move)
+    /// `was` is the title that was read before this one was written.
+    case title(String, was: String)
     case assignee(Choice?)
     case reporter(Choice)
     case priority(Choice)
@@ -132,6 +135,7 @@ public enum Edit: Equatable, Sendable {
     func replacesTheSame(in old: Issue, and new: Issue) -> Bool {
         switch self {
         case .move: old.status == new.status
+        case .title(_, let was): new.summary == was
         case .assignee: old.details.assignee?.id == new.details.assignee?.id
         case .reporter: old.details.reporter?.id == new.details.reporter?.id
         case .priority: old.details.priority?.id == new.details.priority?.id
@@ -147,6 +151,7 @@ public enum Edit: Equatable, Sendable {
         func toggle(_ field: String, _ value: Any, _ isOn: Bool) -> [String: Any] { ["update": [field: [[isOn ? "add" : "remove": value]]]] }
         return switch self {
         case .move(let move): ["transition": ["id": move.id]]
+        case .title(let title, _): set("summary", title)
         case .assignee(let person): set("assignee", person.map { ["accountId": $0.id] })
         case .reporter(let person): set("reporter", ["accountId": person.id])
         case .priority(let priority): set("priority", ["id": priority.id])
@@ -190,8 +195,9 @@ extension Details {
         links = Self.links(fields["issuelinks"])
         canLink = (meta["issuelinks"]?["operations"] as? [String])?.contains("add") == true
         created = JiraDate.parse(fields["created"] as? String)
+        creator = Self.person(fields["creator"])
 
-        let names: [(Field, String?)] = [(.assignee, "assignee"), (.reporter, "reporter"), (.priority, "priority"), (.labels, "labels"),
+        let names: [(Field, String?)] = [(.title, "summary"), (.assignee, "assignee"), (.reporter, "reporter"), (.priority, "priority"), (.labels, "labels"),
                                          (.components, "components"), (.versions, "fixVersions"), (.start, startField), (.due, "duedate")]
         editable = Set(names.filter { field, name in
             let operations = Set(name.flatMap { meta[$0]?["operations"] as? [String] } ?? [])

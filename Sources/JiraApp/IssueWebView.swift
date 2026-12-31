@@ -21,6 +21,7 @@ struct IssueWebView: NSViewRepresentable {
     let zoom: Double
     /// Of the issue on the page.
     let key: String
+    let titles: TitleDesk
     let openIssue: (IssueLink) -> Void
     let finder: PageFinder
     /// What the menu of a comment offers.
@@ -64,7 +65,7 @@ struct IssueWebView: NSViewRepresentable {
         coordinator.show(in: view)
     }
 
-    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) { coordinator.popover?.close() }
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) { coordinator.popover?.close(); coordinator.parent?.titles.isWriting(false) }
 
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler, NSPopoverDelegate {
@@ -109,6 +110,8 @@ struct IssueWebView: NSViewRepresentable {
 
         func load(in webView: WKWebView) {
             guard let shown, let parent else { return }
+            // Gone with the page.
+            parent.titles.isWriting(false)
             shownReactors = nil; shownChildren = nil; shownAssignees = nil; shownPeople = nil; shownRoom = nil; shownVisits = parent.visits
             // In place of the note. A page that is there stays until the next one is.
             if cover?.isHidden == false { cover?.showProgress() }
@@ -142,11 +145,19 @@ struct IssueWebView: NSViewRepresentable {
                 if case .menu(let id) = IssuePage.action(url) { showMenu(of: id, in: webView) } else if case .showAll(let list) = IssuePage.action(url) { webView.callAsyncJavaScript(IssuePage.showAllScript, arguments: ["id": list], in: nil, in: .defaultClient) } else if let action = IssuePage.action(url) {
                     switch action {
                     case .link, .unlink: showWindow(action, at: url.absoluteString, in: webView)
+                    case .title:
+                        webView.window?.makeFirstResponder(webView)
+                        writeTitle(nil, in: webView)
                     default: parent?.act(action)
                     }
                 } else if let person = parent?.client.site.account(url) { parent?.act(.person(person)) } else if let link = parent?.client.site.issueLink(url) { open(link, in: webView) } else { openInBrowser(url) }
             }
             return .cancel
+        }
+
+        private func writeTitle(_ draft: TitleDraft?, in view: WKWebView) {
+            let draft: Any = draft.map { ["text": $0.text, "was": $0.was] } ?? NSNull()
+            view.callAsyncJavaScript(IssuePage.titleScript, arguments: ["words": IssuePage.titleWords, "draft": draft], in: nil, in: .defaultClient)
         }
 
         /// The issue on the page is there already. A comment that isn't is looked for.
@@ -220,6 +231,7 @@ struct IssueWebView: NSViewRepresentable {
                 parent.finder.pageChanged()
                 shownReactors = [:]; shownChildren = ""; shownAssignees = [:]
                 if has(parent.focus) { reached = parent.focus }
+                if let draft = parent.titles.draft() { writeTitle(draft, in: webView) }
                 showLate(in: webView)
             }
         }
@@ -286,13 +298,31 @@ struct IssueWebView: NSViewRepresentable {
     }
 }
 
+/// What becomes of the title that is written on the page.
+struct TitleDesk {
+    let isWriting: (Bool) -> Void
+    /// One that was left before it was saved.
+    let draft: () -> TitleDraft?
+    let keep: (TitleDraft?) -> Void
+    /// Puts a new title in place of the one that was there. False when it isn't saved.
+    let save: (_ title: String, _ was: String) async -> Bool
+}
+
 /// Answers the page's cards. WebKit keeps this one, and with it nothing else.
 private final class CardAnswer: NSObject, WKScriptMessageHandlerWithReply {
     private weak var coordinator: IssueWebView.Coordinator?
     init(of coordinator: IssueWebView.Coordinator) { self.coordinator = coordinator }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard let parent = coordinator?.parent, let asked = message.body as? [String: String], asked.count == 1, let (kind, address) = asked.first,
+        guard let parent = coordinator?.parent, let asked = message.body as? [String: String] else { return (NSNull(), nil) }
+        if let isWriting = asked["writing"] {
+            parent.titles.isWriting(!isWriting.isEmpty)
+            return (true, nil)
+        }
+        if asked["done"] != nil { parent.titles.isWriting(false); parent.titles.keep(nil); return (true, nil) }
+        if let text = asked["text"], let was = asked["was"] { parent.titles.keep(TitleDraft(text: text, was: was)); return (true, nil) }
+        if let title = asked["title"], let was = asked["was"] { return (await parent.titles.save(title, was), nil) }
+        guard asked.count == 1, let (kind, address) = asked.first,
               let link = URL(string: address).flatMap(parent.client.site.issueLink) else { return (NSNull(), nil) }
         switch kind {
         case "issue": return (await parent.preview(link.key)?.card(site: parent.client.site) ?? NSNull(), nil)
@@ -314,6 +344,7 @@ private extension IssuePage.Action {
         case .delete: localized("삭제…")
         case .showOnWeb: localized("브라우저에서 열기")
         case .person: localized("프로필 보기")
+        case .title: localized("제목 바꾸기")
         case .link: localized("티켓 연결")
         case .unlink: localized("연결 해제")
         }

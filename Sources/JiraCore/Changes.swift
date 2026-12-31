@@ -31,7 +31,11 @@ public struct Change: Equatable, Sendable {
 
 /// What somebody changed in an issue at one time, as Jira's history has it.
 struct IssueHistory: Decodable, Equatable {
-    struct Author: Decodable, Equatable { let displayName: String? }
+    struct Author: Decodable, Equatable {
+        let displayName: String?
+        var accountId: String?
+        var avatarUrls: [String: String]?
+    }
     struct Item: Decodable, Equatable {
         let field: String
         let fieldId: String?
@@ -87,7 +91,10 @@ struct IssueHistory: Decodable, Equatable {
         return found
     }
 
-    var changes: [Change] {
+    var changes: [Change] { changes(withOldTitle: false) }
+
+    /// Of a title the new one is enough in a notification: two would fill the card.
+    func changes(withOldTitle: Bool) -> [Change] {
         var order: [String] = [], members: [String: [Item]] = [:]
         for item in items where !item.isNoise {
             let id = item.fieldId ?? item.field
@@ -96,11 +103,11 @@ struct IssueHistory: Decodable, Equatable {
         }
         // Jira resolves an issue by itself when its status changes.
         if order.contains("status") { order.removeAll { $0 == "resolution" } }
-        return order.compactMap { id in members[id].map(Self.change) }
+        return order.compactMap { id in members[id].map { Self.change($0, withOldTitle: withOldTitle) } }
     }
 
     /// Of a field with several values each one that came or went is an item of its own.
-    private static func change(_ items: [Item]) -> Change {
+    private static func change(_ items: [Item], withOldTitle: Bool) -> Change {
         let name = items[0].name
         guard !items.contains(where: \.isText) else { return Change(field: name, old: nil, new: nil) }
         func joined(_ values: [String?]) -> String? {
@@ -110,8 +117,7 @@ struct IssueHistory: Decodable, Equatable {
         let old = joined(items.map(\.old)), new = joined(items.map(\.new))
         // Others of its values may still be there.
         if new == nil, let old, items[0].hasSeveralValues { return Change(field: name, old: nil, new: localized("\(old) 삭제")) }
-        // Of a title the new one is enough: two would fill the card.
-        return Change(field: name, old: items[0].fieldId == "summary" && new != nil ? nil : old, new: new)
+        return Change(field: name, old: !withOldTitle && items[0].fieldId == "summary" && new != nil ? nil : old, new: new)
     }
 }
 

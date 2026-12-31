@@ -15,7 +15,7 @@ public enum IssuePage {
     static func link(to account: String?) -> String? { account.flatMap { Colleague.isAccount($0) ? HTML.escape(actionPrefix + personPrefix + $0) : nil } }
 
     /// What the page's own links and the menu of a comment ask for.
-    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAll(String), person(String), link, unlink(String) }
+    public enum Action: Equatable, Sendable { case reply(String), menu(String), react(String), edit(String), editOnWeb(String), delete(String), showOnWeb, showAll(String), person(String), title, link, unlink(String) }
 
     /// What the menu of a comment offers. Only one's own can be changed. A change already begun in the app goes on there.
     public static func menu(for comment: Comment, me: String?, hasChange: Bool = false) -> [Action] {
@@ -28,6 +28,7 @@ public enum IssuePage {
         let request = url.absoluteString.dropFirst(actionPrefix.count)
         if request == "issue" { return .showOnWeb }
         if request == "link" { return .link }
+        if request == "title" { return .title }
         if ["child-list", "link-list"].contains(request) { return .showAll(String(request)) }
         if request.hasPrefix(personPrefix) { return Colleague.isAccount(String(request.dropFirst(personPrefix.count))) ? .person(String(request.dropFirst(personPrefix.count))) : nil }
         guard let match = request.wholeMatch(of: /([a-z]+)\/([0-9]+)/) else { return nil }
@@ -103,11 +104,18 @@ public enum IssuePage {
         <!doctype html><html lang="\(AppLanguage.running.rawValue)"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageScheme): \(AvatarURL.scheme): data:; style-src '\(cssHash)'; style-src-attr 'unsafe-inline'">
         <style>\(css)</style></head><body>
-        <section class="description" data-key="\(HTML.escape(issue.key))">\(above(issue.details.parent, site: site))<h1 class="title">\(HTML.escape(issue.summary))</h1><div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, canLink: issue.details.canLink, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
+        <section class="description" data-key="\(HTML.escape(issue.key))">\(above(issue.details.parent, site: site))\(title(of: issue))<div id="children">\(childList(children, site: site))</div>\(links(issue.details.links, canLink: issue.details.canLink, site: site))\(description)\(body(issue.description))<a class="edit" href="\(actionPrefix)issue">\(editIcon)\(localized("웹에서 본문 수정"))</a></section>
         <div class="part"><h2>\(localized("댓글")) <span>\(comments.total)</span></h2>\(older)</div>\(list.isEmpty ? "<p class=\"empty alone\">\(localized("아직 댓글이 없습니다."))</p>" : list)
         </body></html>
         """
         return Page(html: html, bodies: bodies)
+    }
+
+    /// With the right to change it, a button for that.
+    private static func title(of issue: Issue) -> String {
+        let text = HTML.escape(issue.summary), change = HTML.escape(localized("제목 바꾸기"))
+        guard issue.details.editable.contains(.title) else { return "<h1 class=\"title\">\(text)</h1>" }
+        return "<h1 class=\"title\"><span class=\"words\">\(text)</span><a class=\"pen\" href=\"\(actionPrefix)title\" title=\"\(change)\" aria-label=\"\(change)\">\(editIcon)</a></h1>"
     }
 
     private static let lineLimit = 5
@@ -322,6 +330,7 @@ public enum IssuePage {
     /// A comment of one's own flies up from the field below the page, where it was written. Those of others rise into their place.
     public static let updateScript = """
     \(covering)
+    \(lighting)
     \(moves)
     \(align)
     \(filling)
@@ -368,7 +377,15 @@ public enum IssuePage {
       for (const list of section.querySelectorAll('ul.all')) later.querySelector('#' + list.id)?.classList.add('all');
       for (const node of later.querySelectorAll(':scope > .raw')) put(node, htmlOf.get(node) ?? '');
       dress(later);
+      // A title being written stays, unless this is the page with it.
+      const written = section.querySelector('.title.editing'), title = later.querySelector('.title'), own = written?.querySelector('.words'), selection = getSelection();
+      const isNew = !!written && written.matches('.saving') && title.querySelector('.words')?.textContent === own.textContent.replace(/\\s+/g, ' ').trim(), stays = !!written && !isNew && !!title.querySelector('.words');
+      const caret = stays && document.activeElement === own && own.contains(selection.focusNode) ? [selection.focusNode, selection.focusOffset] : null;
+      if (stays) { written.dataset.now = title.querySelector('.words').textContent; title.replaceWith(written); }
       section.replaceWith(later);
+      if (caret) { own.focus({ preventScroll: true }); selection.collapse(...caret); }
+      if (written) written.dispatchEvent(new Event(stays ? 'changed' : 'left'));
+      if (isNew) light(title);
       if (held) [...later.querySelectorAll('a')].find((link) => link.href === held)?.focus({ preventScroll: true });
       align();
     }
@@ -396,7 +413,8 @@ public enum IssuePage {
     // An older one can come into the page above those known, when one of them is gone. That isn't news.
     const all = comments(), first = all.findIndex((node) => known.has(node.id)), fresh = all.filter((node, index) => index > first && !known.has(node.id));
     const goal = focus && document.getElementById('comment-' + focus), isSent = !!goal && fresh.includes(goal) && !!goal.querySelector('.body'), anchor = seen.map((id) => document.getElementById(id)).find(Boolean);
-    if (goal && (goes || isSent)) goal.scrollIntoView({ block: 'center' }); else {
+    // Of one longer than what is in sight, the beginning.
+    if (goal && (goes || isSent)) goal.scrollIntoView({ block: goal.offsetHeight > innerHeight - covered() - 48 ? 'start' : 'center' }); else {
       if (anchor) scrollBy(0, top(anchor) - before.get(anchor.id)); else if (read.length && !section.isConnected) {
         const there = blocks(later), found = read.find(([name]) => there.has(name));
         if (found) scrollBy(0, top(there.get(found[0])) - found[1]);
@@ -414,6 +432,8 @@ public enum IssuePage {
         node.animate({ opacity: [0, 1], transform: [`translateY(${way + 14}px)`, 'none'] }, { duration: 300, easing: curve }); continue;
       }
       node.querySelector('.body').animate({ transform: [`translate(${field - place.left}px, ${innerHeight - covered() - place.top}px)`, 'none'] }, { duration: 400, easing: curve });
+      // Its images follow one after another.
+      node.querySelectorAll('.body figure').forEach((image, index) => image.animate({ opacity: [0, 1], transform: ['translateY(18px) scale(.9)', 'none'] }, { duration: 320, delay: 130 + index * 70, easing: curve, fill: 'backwards' }));
       // Over the comments it passes.
       node.querySelector('.main').animate({ zIndex: [1, 1] }, { duration: 400 });
       for (const part of node.querySelectorAll('.avatar, header')) part.animate({ opacity: [0, 1] }, { duration: 200, delay: 180, easing: 'ease-out', fill: 'backwards' });
@@ -578,6 +598,84 @@ public enum IssuePage {
       const way = tops[index] - top(part);
       if (Math.abs(way) >= 1) globalThis.roomMoves.push(part.animate({ transform: [`translateY(${way}px)`, 'none'] }, how));
     });
+    """
+
+    /// What Jira takes.
+    static let titleLimit = 255
+
+    /// What `titleScript` says.
+    public static var titleWords: [String: String] {
+        ["name": localized("제목"), "save": localized("저장"), "cancel": localized("취소"), "long": localized("제목은 \(titleLimit)자까지 쓸 수 있습니다."),
+         "changed": localized("그사이 제목이 바뀌었습니다: 「\("{title}")」. 지금 저장하면 이 제목을 덮어씁니다.")]
+    }
+
+    /// Lights up a new title for a moment.
+    private static let lighting = "const light = (node) => { const mark = { backgroundColor: 'var(--called)', boxShadow: '0 0 0 5px var(--called)' }; node.animate([{ ...mark, offset: 0 }, { ...mark, offset: .45 }], { duration: 1800, easing: 'ease-out' }); };"
+
+    /// Run by the app to let the title be written in its place, with `words`, going on with a `draft` left before. Return asks the app to save, and it answers whether that is done; esc leaves the title as it was.
+    /// `updateScript` keeps what is being written when the page changes meanwhile, and tells in `data-now` what the title is by then.
+    public static let titleScript = """
+    \(lighting)
+    const heading = document.querySelector('.description > .title'), text = heading?.querySelector('.words');
+    if (!text) return false;
+    if (heading.matches('.editing')) { text.focus(); return true; }
+    const app = webkit.messageHandlers.\(cardHandler), ask = (question) => app.postMessage(question).catch(() => false), ears = new AbortController(), clean = () => text.textContent.replace(/\\s+/g, ' ').trim();
+    const keys = document.createElement('small'), note = document.createElement('span');
+    keys.className = 'keys'; note.className = 'note'; note.setAttribute('role', 'alert');
+    for (const [key, name] of [['return', words.save], ['esc', words.cancel]]) { const hint = document.createElement('span'), cap = document.createElement('kbd'); cap.textContent = key; hint.append(cap, name); keys.append(hint); }
+    keys.append(note);
+    let was = draft ? draft.was : text.textContent;
+    const isSame = () => text.textContent === was || clean() === was, keep = () => ask({ text: text.textContent, was });
+    // Someone else's title: it has to be seen before it is replaced.
+    const compare = () => {
+      const now = heading.dataset.now;
+      if (now === was) return;
+      if (isSame()) text.textContent = now; else note.textContent = words.changed.replace('{title}', () => now);
+      was = now; keep();
+    };
+    const write = (isOn) => { if (isOn) text.contentEditable = 'plaintext-only'; else text.removeAttribute('contenteditable'); heading.classList.toggle('saving', !isOn); };
+    const close = (title) => {
+      ears.abort(); keys.remove(); text.blur();
+      for (const name of ['contenteditable', 'role', 'aria-label', 'spellcheck']) text.removeAttribute(name);
+      heading.classList.remove('editing', 'saving'); delete heading.dataset.now; text.textContent = title;
+      ask({ done: '1' });
+    };
+    const save = async () => {
+      const title = clean();
+      if (!title || isSame()) return close(heading.dataset.now);
+      note.textContent = title.length > \(titleLimit) ? words.long : '';
+      if (note.textContent) return;
+      write(false);
+      const isSaved = await ask({ title, was });
+      if (!heading.isConnected) return;
+      // The page with the new title is on its way, unless it couldn't be read.
+      if (isSaved) await new Promise((done) => setTimeout(done, 800));
+      if (!heading.isConnected) return;
+      if (isSaved) { close(heading.dataset.now === was ? title : heading.dataset.now); return light(heading); }
+      write(true); compare(); text.focus();
+    };
+    heading.dataset.now = text.textContent; heading.classList.add('editing'); heading.append(keys);
+    text.setAttribute('role', 'textbox'); text.setAttribute('aria-label', words.name); text.spellcheck = false; write(true);
+    const how = { signal: ears.signal };
+    // While Hangul is put together the key belongs to that.
+    text.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Enter') { event.preventDefault(); save(); }
+    }, how);
+    // Also when a click elsewhere on the page took the keyboard from it.
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || heading.matches('.saving')) return;
+      event.preventDefault(); close(heading.dataset.now);
+    }, how);
+    text.addEventListener('blur', () => { if (heading.isConnected && heading.matches('.editing:not(.saving)') && isSame()) close(heading.dataset.now); }, how);
+    text.addEventListener('input', keep, how);
+    heading.addEventListener('changed', () => { if (!heading.matches('.saving')) compare(); }, how);
+    heading.addEventListener('left', () => { ears.abort(); ask({ writing: '' }); }, how);
+    ask({ writing: '1' });
+    if (draft) { text.textContent = draft.text; compare(); return true; }
+    globalThis.hideCards?.(); text.focus();
+    const all = document.createRange(); all.selectNodeContents(text); all.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(all);
+    return true;
     """
 
     private static let covering = "const covered = () => parseFloat(document.documentElement.style.getPropertyValue('--covered')) || 0;"
@@ -776,6 +874,11 @@ public enum IssuePage {
     img.icon { width: 16px; height: 16px; vertical-align: -3px; }
     .glyph { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
     .empty, time { color: var(--subtlest); } .empty.alone { margin: 0; padding: 28px 0 8px; text-align: center; color: var(--subtle); }
+    .comment { scroll-margin-top: 16px; }
+    .title .pen { display: inline-grid; place-items: center; width: 26px; height: 26px; margin: -4px 0 -4px 4px; vertical-align: -3px; border-radius: 7px; color: var(--subtle); opacity: 0; } .title:hover .pen, .pen:focus-visible { opacity: 1; } .title .pen:hover { background: var(--neutral); color: var(--text); text-decoration: none; }
+    .title.editing .pen { display: none; } .editing .words { display: block; padding: 5px 10px; margin: -5px -10px 0; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 2px var(--link); outline: 0; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; text-wrap: wrap; } .saving .words { opacity: .6; cursor: default; }
+    .above + .title.editing .words { margin-top: 1px; }
+    .keys { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--subtle); user-select: none; -webkit-user-select: none; } .keys kbd { font: 500 11px/16px -apple-system, sans-serif; padding: 1px 5px; margin-right: 4px; border-radius: 4px; background: var(--neutral); color: var(--text); } .keys .note { color: var(--late); }
     .title { border-radius: 5px; font-size: 22px; line-height: 30px; margin: 0 0 12px; text-wrap: pretty; }
     a.edit { display: flex; width: fit-content; align-items: center; gap: 4px; margin-top: 16px; font-size: 12px; line-height: 16px; color: var(--subtlest); clear: both; } .edit .glyph { width: 14px; height: 14px; }
     /* The issue this one belongs to, and the line from it to the title. */

@@ -8,6 +8,8 @@ struct DemoTransport: Transport {
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = request.url!
+        let issue = url.deletingLastPathComponent().lastPathComponent
+        DemoStore.shared.keepTitle(request, of: url.lastPathComponent)
         let answer: Any = switch url.lastPathComponent {
         case "search" where url.path().hasSuffix("project/search"): ["values": [["key": "DEMO"]]]
         case "bulk": ["values": Self.people]
@@ -29,14 +31,16 @@ struct DemoTransport: Transport {
         case _ where url.path().contains("/issueLink/"): Self.linked.withLock { links in links.removeAll { $0.id == url.lastPathComponent }; return [:] as [String: Any] }
         case "myself": ["accountId": "1"]
         case _ where url.path().contains("/comment/"): comment("2", "이하늘", "")
-        case "comment" where request.httpMethod == "POST": ["id": "2"]
-        case "comment": ["total": 60, "comments": [
+        case "comment" where request.httpMethod == "POST": DemoStore.shared.keepComment(request, on: issue)
+        case "changelog": ["values": DemoStore.log(day: Self.day), "total": 5]
+        case _ where url.path().contains("/attachment/"): [:] as [String: Any]
+        case "comment": ["total": 60 + DemoStore.shared.comments(on: issue).count, "comments": DemoStore.shared.comments(on: issue) + [
             comment("3", "박가람", "고맙습니다. 반영되면 다시 볼게요.", parent: 1),
             comment("4", "최바다", "배포는 다음 주입니다."),
             comment("2", "이하늘", "네, 오늘 안에 반영하겠습니다. <a href=\"https://demo.atlassian.net/browse/DEMO-7\">DEMO-7</a>도 함께 볼게요.", parent: 1),
             comment("1", "박가람", "<p>표 정렬이 깨져 보여요.</p><ul><li>Safari에서만 재현</li><li>폭 1024 이하</li></ul>")]]
         default: ["key": url.lastPathComponent, "id": "1", "fields": [
-            "summary": Self.issue(url.lastPathComponent).summary, "status": Self.issue(url.lastPathComponent).state,
+            "summary": DemoStore.shared.title(of: url.lastPathComponent) ?? Self.issue(url.lastPathComponent).summary, "creator": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "status": Self.issue(url.lastPathComponent).state,
             "issuetype": url.lastPathComponent == "DEMO-2" ? ["name": "에픽", "hierarchyLevel": 1] : ["name": "작업", "hierarchyLevel": 0],
             "subtasks": Self.below(url.lastPathComponent), "issuelinks": Self.links(url.lastPathComponent), "priority": ["id": "3", "name": "Medium"], "assignee": Self.assignee(of: url.lastPathComponent),
             "reporter": ["accountId": "2", "displayName": "박가람", "avatarUrls": ["48x48": Self.avatar]], "duedate": Self.issue(url.lastPathComponent).due as Any, "labels": ["web"],
@@ -44,7 +48,7 @@ struct DemoTransport: Transport {
             "parent": url.lastPathComponent == "DEMO-2" ? NSNull() : Self.short("DEMO-2") as Any,
             "fixVersions": url.lastPathComponent == "DEMO-1" ? [Self.version] : [], "components": [["id": "1", "name": "FE"]], "created": "2026-12-20T10:00:00.000+0900", "updated": "2026-12-24T10:00:00.000+0900",
             "description": try JSONSerialization.jsonObject(with: Data(Self.document.utf8))],
-            "editmeta": ["fields": ["issuelinks": ["operations": ["add", "copy"]], "assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]],
+            "editmeta": ["fields": ["summary": ["operations": ["set"]], "issuelinks": ["operations": ["add", "copy"]], "assignee": ["operations": ["set"]], "reporter": ["operations": ["set"]], "duedate": ["operations": ["set"]],
                 "customfield_1": ["name": "시작 날짜", "schema": ["custom": "demo:datepicker"], "operations": ["set"]], "customfield_2": ["name": "스프린트", "schema": ["custom": "demo:gh-sprint"]],
                 "fixVersions": ["operations": ["add", "remove"], "allowedValues": [Self.version, ["id": "2", "name": "2.5.0"]]], "labels": ["operations": ["add", "remove"]],
                 "priority": ["operations": ["set"], "allowedValues": ["Urgent", "Highest", "High", "Medium", "Low", "Lowest", "No priority"].enumerated().map { ["id": "\($0.offset)", "name": $0.element] }],
@@ -69,7 +73,18 @@ struct DemoTransport: Transport {
     {"type":"blockquote","content":[{"type":"paragraph","content":[{"type":"text","text":"빈 칸보다 문구가 낫습니다."}]}]}]}
     """
 
+    func upload(_ request: URLRequest, _ body: Data, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
+        for step in 1...4 { try await Task.sleep(for: .milliseconds(180)); progress(Double(step) / 4) }
+        return (try JSONSerialization.data(withJSONObject: DemoStore.shared.keepFile(body)), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+
+    func head(of request: URLRequest) async throws -> HTTPURLResponse {
+        let media = DemoStore.shared.media(of: request.url!.lastPathComponent)
+        return HTTPURLResponse(url: request.url!, statusCode: media == nil ? 404 : 303, httpVersion: nil, headerFields: media.map { ["Location": "https://api.media.atlassian.com/file/\($0)/binary"] })!
+    }
+
     func image(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        if let file = DemoStore.shared.file(request.url!.lastPathComponent) { return (file.data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": file.type])!) }
         guard request.url?.absoluteString == Self.avatar, let bitmap = CGContext(data: nil, width: 48, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw URLError(.resourceUnavailable) }
         bitmap.setFillColor(CGColor(red: 0.2, green: 0.55, blue: 0.5, alpha: 1)); bitmap.fill(CGRect(x: 0, y: 0, width: 48, height: 48))

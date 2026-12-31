@@ -91,6 +91,8 @@ final class DraftView: NSTextView {
         switch item.action {
         case #selector(undo(_:)): isEditable && steps.canUndo
         case #selector(redo(_:)): isEditable && steps.canRedo
+        // The view itself knows of no images.
+        case #selector(paste(_:)) where isEditable && ImageImport.isOffered(on: .general): true
         default: super.validateUserInterfaceItem(item)
         }
     }
@@ -102,11 +104,42 @@ final class DraftView: NSTextView {
 
     /// Plain, and as it was written: signs in what is pasted stay signs.
     override func paste(_ sender: Any?) {
+        if isEditable, ImageImport.isOffered(on: .general), let images = ImageImport.sources(on: .general) { state?.take(images) } else { pasteText() }
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) { if NSPasteboard.general.string(forType: .string) != nil { pasteText() } else { paste(sender) } }
+
+    private func pasteText() {
         guard isEditable, let text = NSPasteboard.general.string(forType: .string) else { return }
         state?.paste(text)
     }
 
-    override func pasteAsPlainText(_ sender: Any?) { paste(sender) }
+    // MARK: Images
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + ImageImport.types.filter { !super.acceptableDragTypes.contains($0) } }
+
+    override func draggingEntered(_ drag: NSDraggingInfo) -> NSDragOperation {
+        guard isEditable, ImageImport.isOffered(on: drag.draggingPasteboard) else { return super.draggingEntered(drag) }
+        state?.isTarget = true
+        return .copy
+    }
+
+    override func draggingUpdated(_ drag: NSDraggingInfo) -> NSDragOperation { state?.isTarget == true ? .copy : super.draggingUpdated(drag) }
+
+    override func draggingExited(_ drag: NSDraggingInfo?) { state?.isTarget = false; super.draggingExited(drag) }
+    override func draggingEnded(_ drag: NSDraggingInfo) { state?.isTarget = false; super.draggingEnded(drag) }
+
+    override func prepareForDragOperation(_ drag: NSDraggingInfo) -> Bool { state?.isTarget == true || super.prepareForDragOperation(drag) }
+
+    override func performDragOperation(_ drag: NSDraggingInfo) -> Bool {
+        guard state?.isTarget == true, isEditable, let images = ImageImport.sources(on: drag.draggingPasteboard) else { return super.performDragOperation(drag) }
+        state?.isTarget = false; tookImages = true; state?.take(images)
+        window?.makeFirstResponder(self)
+        return true
+    }
+
+    override func concludeDragOperation(_ drag: NSDraggingInfo?) { if tookImages { tookImages = false } else { super.concludeDragOperation(drag) } }
+    private var tookImages = false
 
     /// What is dropped, or comes from a service.
     override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {

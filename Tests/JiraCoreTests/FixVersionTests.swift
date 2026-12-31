@@ -137,7 +137,7 @@ import Testing
         let saving = Task { await model.edit(.due(nil), of: issue, account: account) }
         #expect(await waitUntil { model.saving("AB-1") != nil })
         openSecond()
-        await saving.value
+        _ = await saving.value
         #expect(await waitUntil { keys(in: version) == ["AB-1", "AB-2"] })
     }
 

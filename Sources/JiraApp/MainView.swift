@@ -248,16 +248,26 @@ struct DetailView: View {
                     } else if let version = model.version {
                         VersionPanel(model: model, shown: version, issue: issue, close: model.closeAside, escape: { if session.finder.isShown, !isNarrow { session.finder.hide() } else { model.closeAside() } })
                             .id(version.id).transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 8)), removal: .identity))
+                    } else if let log = model.log {
+                        LogPanel(model: model, log: log, issue: issue, close: model.closeAside, escape: { if session.finder.isShown, !isNarrow { session.finder.hide() } else { model.closeAside() } })
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: 8)), removal: .identity))
                     } else {
                         DetailsPanel(model: model, issue: issue, account: account).id(issue.key).transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: -8)), removal: .identity))
                     }
                 }
-                .animation(Motion.move(), value: model.profile?.person.id ?? model.version?.id).frame(maxWidth: isNarrow ? .infinity : panelWidth)
+                .animation(Motion.move(), value: model.profile?.person.id ?? model.version?.id ?? (model.log == nil ? nil : "log")).frame(maxWidth: isNarrow ? .infinity : panelWidth)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onNewDay { today = .now }
+    }
+
+    private func titles(of key: String, in account: String) -> TitleDesk {
+        TitleDesk(isWriting: { model.isWritingTitle = $0 }, draft: { model.titleDraft(of: key, account: account) }, keep: { model.keepTitle($0, of: key, account: account) }) { title, was in
+            guard let issue = model.open?.issue, issue.key == key else { return false }
+            return await model.edit(.title(title, was: was), of: issue, account: account)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -270,7 +280,7 @@ struct DetailView: View {
                     ZStack(alignment: .bottom) {
                         IssueWebView(page: IssuePage.page(issue: issue, children: isLate ? [] : children, comments: comments, focus: open.focus, me: model.me, site: client.site, now: today),
                                      focus: open.focus, reactors: open.reactors,
-                                     children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, room: room, visits: model.visits, client: client, zoom: zoom, key: issue.key, openIssue: model.openIssue, finder: session.finder,
+                                     children: isLate ? IssuePage.childList(children, isCut: children.count >= JiraClient.childLimit, site: client.site) : "", assignees: open.assignees, people: model.people, room: room, visits: model.visits, client: client, zoom: zoom, key: issue.key, titles: titles(of: issue.key, in: client.account), openIssue: model.openIssue, finder: session.finder,
                                      menu: { id in comments.comments.first { $0.id == id }.map { IssuePage.menu(for: $0, me: model.me, hasChange: model.hasChange(of: id)) } ?? [] }) { action in
                             switch action {
                             case .reply(let id): model.startReply(to: id)
@@ -279,7 +289,7 @@ struct DetailView: View {
                             case .delete(let id): if model.canDelete(id) { doomed = id }
                             case .showOnWeb: openInBrowser(client.site.issueURL(issue.key))
                             case .person(let id): model.showProfile(of: id)
-                            case .menu, .showAll, .link, .unlink: break
+                            case .menu, .showAll, .title, .link, .unlink: break
                             }
                         } window: { action, close in
                             switch action {

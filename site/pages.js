@@ -15,7 +15,7 @@ function headOf(language, base) {
   const { title, description, shareAlt } = WORDS[language], address = (of) => SITE + base + folderOf(of)
   const shared = {
     'og:type': 'website', 'og:site_name': 'Jibar', 'og:title': title, 'og:description': description, 'og:url': address(language), 'og:locale': LOCALES[language],
-    'og:image': `${SITE}${base}share-${language}.png`, 'og:image:width': '1200', 'og:image:height': '630', 'og:image:alt': shareAlt,
+    'og:image': `${SITE}${base}share.png`, 'og:image:width': '1200', 'og:image:height': '630', 'og:image:alt': shareAlt,
   }
   const own = `<title>${safe(title)}</title>\n<meta name="description" content="${safe(description)}">`
   // A copy with relative addresses, as for a preview, does not know where it will be.

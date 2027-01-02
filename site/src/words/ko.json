@@ -1,7 +1,7 @@
 {
   "title": "Jibar | Mac에서 Jira 티켓 찾기",
   "description": "Mac에서 단축키로 Jira 티켓을 찾고 메뉴 막대에서 알림을 확인해 보세요. 댓글에 답글을 달고 티켓의 상태와 담당자, 기한도 바꿀 수 있어요. Homebrew로 설치해 주세요.",
-  "shareAlt": "서치바 위에 서 있는 분홍색 공룡과 Jibar 로고",
+  "shareAlt": "연보라 바탕의 돋보기 속 분홍색 공룡과 Jibar 로고",
   "skip": "설치로 건너뛰기",
   "language": "언어",
   "install": "설치하기",

@@ -91,6 +91,57 @@ import WebKit
         #expect(try await view.evaluateJavaScript("document.querySelector('.comment .lines').innerText") as? String == "  하나\n\n    ◦ <둘>\n\t셋")
     }
 
+    @Test(arguments: [(#""https://demo.slack.com/archives/C1/p1?thread_ts=1.2&cid=C1""#, true), (#""https://demo.slack.com/files/U1/F1/a.png""#, false), (#""http://demo.slack.com/archives/C1/p1""#, false), (#""https://demo.slack.com/archives/C1""#, false), (#""https://a@demo.slack.com/archives/C1/p1""#, false), (#""https://demo.slack.com:8443/archives/C1/p1""#, false),
+                      (#""https://slack.com.example.com/archives/C1/p1""#, false), ("{}", false), ("null", false), ("7", false)])
+    func theMessageItCameFromIsKnown(link: String, isOne: Bool) async throws {
+        let transport = FakeTransport()
+        transport.on("/rest/api/3/issue/AB-1/comment", #"{"total":2,"comments":[{"id":"2","renderedBody":"나","thirdPartyLink":\#(link),"isThirdPartySyncOn":true},{"id":"1","renderedBody":"가"}]}"#)
+        let found = try await client(transport).comments("AB-1").comments
+        #expect(found.map(\.id) == ["1", "2"] && found[0].origin == nil)
+        #expect(found[1].origin?.absoluteString == (isOne ? "https://demo.slack.com/archives/C1/p1?thread_ts=1.2&cid=C1" : nil))
+    }
+
+    /// Nothing of it is cut off at any width, which enlarged letters make smaller still.
+    @MainActor @Test func whereItCameFromStandsAfterTheTime() async throws {
+        let first = Date(timeIntervalSince1970: 1_700_000_000), long = "Alexandria Montgomery-Featherstonehaugh"
+        func comment(_ id: String, _ author: String, app: String? = nil, later: Bool = false, to parent: String? = nil, isOfSlack: Bool = true) -> JiraCore.Comment {
+            var new = Comment(id: id, author: author, created: later ? first.addingTimeInterval(400 * 86400) : first, edited: later, body: RichText(html: "<p>좁은 창에서는 한 줄에 다 들어가지 않는 글이에요.</p>", isBuilt: true, slack: SlackNote(app: app)))
+            new.parentID = parent; new.origin = isOfSlack ? URL(string: "https://demo.slack.com/archives/C1/p1?thread_ts=1.2&cid=C1") : nil
+            return new
+        }
+        let all = [comment("1", "박가람"), comment("2", "이하늘", app: "Claude", to: "1"), comment("3", "박가람", later: true, to: "1"), comment("4", "이하늘", app: "Claude", later: true, to: "1"),
+                   comment("5", long, app: "Claude", later: true, to: "1"), comment("6", "최바다", isOfSlack: false)]
+        let issue = Issue(key: "AB-1", summary: "", type: nil, status: "", statusCategory: nil, priority: nil, assignee: nil, reporter: nil, updated: nil, description: .jira(""))
+        let html = IssuePage.page(issue: issue, comments: CommentPage(comments: all, total: 6), focus: nil, site: site).html
+        #expect(html.matches(of: /<\/time><a class="origin" href="https:\/\/demo\.slack\.com\/archives\/C1\/p1\?thread_ts=1\.2&amp;cid=C1" title="Slack에서 열기">Slack<\/a><span class="acts">/).count == 5)
+        let view = WKWebView(frame: .init(x: 0, y: 0, width: 900, height: 600)), loader = Loader()
+        view.navigationDelegate = loader
+        await withCheckedContinuation { loader.done = $0; view.loadHTMLString(html, baseURL: site.url) }
+        for width in [900.0, 620, 540, 500, 470, 461, 459, 440, 410, 390, 381, 379, 340, 260, 226, 190] {
+            view.frame.size.width = width
+            let cut = try await view.callAsyncJavaScript("""
+            for (let n = 0; innerWidth !== width && n < 100; n++) await new Promise((done) => setTimeout(done, 10));
+            if (innerWidth !== width) return 'width ' + innerWidth;
+            return [...document.querySelectorAll('header:has(.when)')].flatMap((header) => {
+              const edge = header.closest('.main').getBoundingClientRect().right + 1;
+              return [...header.querySelectorAll('b, .via, time, .origin, .acts')].filter((part) => {
+                const box = part.getBoundingClientRect();
+                return box.width < 1 || box.right > edge || (part.textContent !== long && part.scrollWidth > part.clientWidth && part.clientWidth > 0);
+              });
+            }).map((part) => part.closest('.comment').id + ' ' + part.className + part.textContent.trim()).join();
+            """, arguments: ["width": width, "long": long], in: nil, contentWorld: .defaultClient) as? String
+            #expect(cut == "", "\(width)")
+            // The app's name stays by the author's, and what shows only under the mouse takes no line of its own.
+            let loose = try await view.callAsyncJavaScript("""
+            return [...document.querySelectorAll('header:has(.when)')].filter((header) => {
+              const [name, app, time, acts] = ['b', '.via', 'time', '.acts'].map((part) => header.querySelector(part)?.getBoundingClientRect());
+              return (app && app.top < name.bottom && app.left - name.right > 8) || (innerWidth > 260 && acts.top >= time.bottom);
+            }).map((header) => header.closest('.comment').id).join();
+            """, arguments: [:], in: nil, contentWorld: .defaultClient) as? String
+            #expect(loose == "", "\(width)")
+        }
+    }
+
     @Test func aPreviewHasTheWordsAlone() throws {
         let whole = try document(Self.paragraph(Self.text("화면"), Self.sent()), Self.title, Self.files(Self.file))
         #expect(ADF.line(ofComment: whole) == "화면" && ADF.line(whole)?.contains("Attachments") == true)

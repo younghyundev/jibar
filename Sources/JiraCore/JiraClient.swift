@@ -356,6 +356,7 @@ public struct JiraClient: Sendable {
                     edited: item.updated != nil && item.updated != item.created,
                     body: .make(document: object["body"], rendered: item.renderedBody, site: site),
                     parentID: Self.parentID(object), authorID: (object["author"] as? [String: Any])?["accountId"] as? String,
+                    origin: (object["thirdPartyLink"] as? String).flatMap(SlackNote.message),
                     updated: item.updated, draft: Draft(document: object["body"]),
                     excerpt: object["body"].flatMap { ADF.line(ofComment: $0) } ?? HTML.line(item.renderedBody ?? ""), mentions: object["body"].map { ADF.mentions($0, site: site) } ?? [:])
         }

@@ -73,8 +73,11 @@ struct SlackNote: Equatable, Sendable {
     private static func isOfTeam(_ node: Node) -> Bool { marks(node).contains { $0["type"] as? String == "link" && (($0["attrs"] as? Node)?["href"] as? String).flatMap(slackURL)?.path().hasPrefix("/team/") == true } }
     private static func marks(_ node: Node) -> [Node] { node["marks"] as? [Node] ?? [] }
 
+    /// The address of a message. Other services may have their comments on Jira too.
+    static func message(_ address: String) -> URL? { slackURL(address).flatMap { $0.path().wholeMatch(of: /\/archives\/[A-Za-z0-9]+\/p[0-9]+/) != nil ? $0 : nil } }
+
     private static func slackURL(_ address: String) -> URL? {
-        guard let url = URL(string: address), url.scheme == "https", let host = url.host()?.lowercased(), host == "slack.com" || host.hasSuffix(".slack.com") else { return nil }
+        guard let url = URL(string: address), url.scheme == "https", url.user() == nil, url.port == nil, let host = url.host()?.lowercased(), host == "slack.com" || host.hasSuffix(".slack.com") else { return nil }
         return url
     }
 }

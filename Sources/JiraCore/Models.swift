@@ -79,6 +79,8 @@ public struct Comment: Equatable, Sendable, Identifiable {
     /// The comment this one replies to.
     public var parentID: String?
     public var authorID: String?
+    /// The message on Slack it came from. Jira doesn't know of every one.
+    public var origin: URL?
     /// As Jira wrote it, to tell whether the comment has changed since.
     var updated: String?
     /// For changing it here; nil when that would lose something.

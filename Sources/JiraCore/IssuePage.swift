@@ -84,9 +84,11 @@ public enum IssuePage {
             let app = slack.app.map { $0.isEmpty ? localized("앱") : $0 }.map { "<span class=\"via\" title=\"\(HTML.escape(slack.app == "" ? localized("앱으로 보냄") : localized("\($0) 앱으로 보냄")))\">\(HTML.escape($0))</span>" } ?? ""
             let files = slack.files.map { "<a class=\"sent-file\" href=\"\(HTML.escape($0.address))\">\(clipIcon)<span>\(HTML.escape($0.name))</span><small>\(HTML.escape(localized("Slack에서 열기")))</small></a>" }.joined()
             let id = HTML.escape(comment.id), isMine = me != nil && comment.authorID == me
+            let acts = "<span class=\"acts\"><a href=\"\(actionPrefix)reply/\(id)\">\(replyIcon)\(localized("답글"))</a><a class=\"more\" href=\"\(actionPrefix)menu/\(id)\" title=\"\(more)\" aria-label=\"\(more)\">\(moreIcon)</a></span>"
+            let when = comment.origin.map { "<span class=\"when\">\(time(comment))<a class=\"origin\" href=\"\(HTML.escape($0.absoluteString))\" title=\"\(HTML.escape(localized("Slack에서 열기")))\">Slack</a>\(acts)</span>" } ?? time(comment) + acts
             return """
             <article id="comment-\(id)" class="comment\(comment.id == focus ? " focus" : "")\(isMine ? " mine" : "")">\(avatar(comment))<div class="main">
-            <header><b>\(name(comment))</b>\(app)\(time(comment))<span class="acts"><a href="\(actionPrefix)reply/\(id)">\(replyIcon)\(localized("답글"))</a><a class="more" href="\(actionPrefix)menu/\(id)" title="\(more)" aria-label="\(more)">\(moreIcon)</a></span></header>
+            <header><b>\(name(comment))</b>\(app)\(when)</header>
             \(comment.body.html.isEmpty && !files.isEmpty ? "" : body(comment.body))\(files)
             </div></article>
             """
@@ -948,12 +950,17 @@ public enum IssuePage {
     /* In a small window, or enlarged: the time goes below the name, and the reply's link keeps its icon only. */
     @media (max-width: 380px) {
         .main header { height: auto; flex-wrap: wrap; } .main header b { flex: 1 1 0; } .main header time { order: 1; flex: 1 0 100%; white-space: normal; }
+        .main header .when { flex-basis: 100%; }
         .acts a { font-size: 0; gap: 0; padding: 0 2px; } .replies { margin-left: 16px; }
     }
     /* Text from Slack has its line breaks and indents inside it. */
     .lines { white-space: pre-wrap; }
     /* What Slack added to a comment: the app it was written with, and its files. */
     .via { flex: 0 1 auto; min-width: 0; max-width: 110px; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 500; line-height: 18px; color: var(--subtle); background: var(--neutral); }
+    /* Where it came from, after the time. Without room beside the name they go below it together. */
+    .main header:has(.when) { height: auto; min-height: 20px; flex-wrap: wrap; } .main header:has(.when) b { flex: 0 1 auto; line-height: 20px; } .when { flex: 0 0 auto; display: flex; max-width: 100%; font-size: 12px; line-height: 20px; } .main header .when time { order: 0; flex: 0 1 auto; white-space: normal; }
+    .origin, .origin:visited { color: var(--subtle); } .origin:hover { color: var(--text); } time + .origin::before { content: "·"; display: inline-block; margin: 0 4px; } .origin { flex: none; } .when .acts { margin-left: 8px; }
+    @media (max-width: 260px) { .when { flex-wrap: wrap; } }
     .sent-file { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: fit-content; max-width: 100%; margin-top: 6px; padding: 7px 10px; border-radius: 9px; font-size: 13px; line-height: 18px; box-shadow: inset 0 0 0 1px var(--border); } .sent-file, .sent-file:visited { color: var(--text); } .sent-file:hover { background: var(--neutral); text-decoration: none; }
     .sent-file .glyph { color: var(--subtle); } .sent-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sent-file small { flex: none; margin-left: 12px; font-size: 12px; color: var(--subtle); } .focus header + .sent-file { box-shadow: inset 0 0 0 1.5px var(--brand); }
     .mine .body { background: var(--my-bubble); } @media (prefers-contrast: more) { .acts { opacity: 1; } .main .body { box-shadow: 0 0 0 1px var(--border); } } .main.main .body:is(.focus *) { box-shadow: 0 0 0 1.5px var(--brand); }

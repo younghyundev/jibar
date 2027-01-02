@@ -204,8 +204,8 @@ import WebKit
         #expect(try await card(over: "a.person") == "1,박가람,true")
         #expect(try await card(over: ".body a") == "1,최바다,true")
         #expect(try await card(over: ".body i a") == "1,정노을,true")
-        // What a click wouldn't take there has no card either.
-        for other in [".body s a", ".body u a"] { #expect(try await card(over: other)?.hasPrefix("1,-") == true) }
+        // What a click wouldn't take there says where it leads instead.
+        for (other, address) in [(".body s a", "712020:0a1b2c3d-0000-4000-8000-00000000000d"), (".body u a", "search")] { #expect(try await card(over: other) == "1,/jira/people/\(address),true") }
         #expect(try await card(over: ".body a + a")?.hasPrefix("1,-") == true)
         #expect(try await run("return getComputedStyle(document.querySelector('.panel.tip')).visibility") == "visible")
         // As round as those that lead nowhere.

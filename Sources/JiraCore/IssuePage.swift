@@ -228,6 +228,7 @@ public enum IssuePage {
     const after = address ? lines().find((line) => line.href === address) : seen;
     if (after) scrollBy(0, top(after) - before);
     if (held) lines().find((line) => line.href === held)?.focus({ preventScroll: true });
+    globalThis.cardsMoved?.();
     // Only where nothing is read yet that this would push along.
     const next = place.nextElementSibling;
     if (moves && isNew && !seen && scrollY === 0 && next && place.childElementCount) {
@@ -424,6 +425,7 @@ public enum IssuePage {
       }
       if (isAtEnd && fresh.length) scrollTo(0, document.documentElement.scrollHeight);
     }
+    globalThis.cardsMoved?.();
     if (!moves) return;
     const field = 24, away = new Map(parts().map((node) => [node, before.get(nameOf(node)) - top(node)]).filter(([, way]) => Math.abs(way) >= 1 && Math.abs(way) < innerHeight)), place = isSent && goal.querySelector('.body').getBoundingClientRect();
     // Those there make room. Further than the page is high they would only rush by.
@@ -484,7 +486,7 @@ public enum IssuePage {
         ["open": localized("열기"), "copy": localized("링크 복사"), "own": localized("지금 보고 있는 티켓"), "ownComment": localized("이 티켓의 댓글")]
     }
 
-    /// Run by the app with `people` and `words` on a filled page, again when more people are known. Under the pointer a name, picture or mention shows whose it is, and a link to an issue what that is about, or that it is the one on the page. The pointer can go on to the issue's card.
+    /// Run by the app with `people` and `words` on a filled page, again when more people are known. Under the pointer a name, picture or mention shows whose it is, a link to an issue what that is about, or that it is the one on the page, and any other link where it leads. The pointer can go on to the issue's card.
     /// The cards stand beside the body: `updateScript` changes only that. They are for the pointer alone; the links lead to the same.
     public static let peopleScript = """
     \(covering)
@@ -501,14 +503,21 @@ public enum IssuePage {
       if (url.pathname === '/secure/ViewProfile.jspa') return url.searchParams.get('accountId');
       try { return /^\\/jira\\/people\\/(?=[^/]*[0-9])([A-Za-z0-9:_-]{16,128})\\/?$/.exec(decodeURIComponent(url.pathname))?.[1] ?? null; } catch { return null; }
     };
-    const issueOf = (link) => link.origin === location.origin && link.pathname.startsWith('/browse/') && !pop.contains(link);
+    const issueOf = (link) => link.origin === location.origin && /^\\/browse\\/[A-Z][A-Z0-9_]*-[0-9]+\\/?$/.test(link.pathname) && !pop.contains(link);
     const isOwn = (link) => link.pathname.replace(/\\/$/, '') === '/browse/' + document.querySelector('.description')?.dataset.key;
-    let over = null, wait = 0, going = 0;
+    // A mail's address, and what else is in the link but for its words: more people can be in there.
+    const mailOf = (link) => [link.pathname, link.search.slice(1).split('&').filter((part) => part && !/^(subject|body)=/i.test(part)).join('&')];
+    // What a click opens in the browser, but for files: their addresses tell nothing.
+    const isAway = (link) => link.closest('.body') !== null && !link.matches('.file, .sent-file') && (['http:', 'https:'].includes(link.protocol) || link.protocol === 'mailto:' && mailOf(link).some(Boolean))
+      && !link.getAttribute('href').trim().startsWith('#') && !(link.origin === location.origin && /^\\/(rest\\/api\\/[0-9]+\\/attachment|secure\\/(attachment|thumbnail))\\//.test(link.pathname));
+    // `stood` is where the link was when the pointer came to it, `opened` the same of the one the issue's card is about.
+    let over = null, wait = 0, going = 0, stood = null, opened = null;
+    const letGo = () => { over?.removeAttribute('data-over'); over = null; };
     const stay = () => { clearTimeout(going); going = 0; };
-    const hide = () => { clearTimeout(wait); stay(); over = null; tip.classList.remove('on'); pop.classList.remove('on'); };
+    const hide = () => { clearTimeout(wait); stay(); letGo(); tip.classList.remove('on'); pop.classList.remove('on'); };
     // The issue's card waits a moment for the pointer to come.
     const leave = () => {
-      clearTimeout(wait); over = null; tip.classList.remove('on');
+      clearTimeout(wait); letGo(); tip.classList.remove('on');
       if (pop.classList.contains('on')) going ||= setTimeout(() => { going = 0; pop.classList.remove('on'); }, 250);
     };
     const place = (card, link, x, left, prefersAbove) => {
@@ -531,8 +540,18 @@ public enum IssuePage {
     const unlabel = (link) => { for (const node of [link, ...link.querySelectorAll('[title]')]) node.removeAttribute('title'); };
     const showOwn = (link, x) => {
       if (!link.isConnected) return;
-      unlabel(link); tip.classList.add('own');
+      unlabel(link); tip.classList.add('own'); tip.classList.remove('away');
       tip.replaceChildren(make('span', '', new URL(link.href).searchParams.get('focusedCommentId') ? words.ownComment : words.own));
+      place(tip, link, x, (box) => box.left - 8, true);
+    };
+    // The name of the site apart from what follows it, whole or with its end, which says whose it is. Signs that can't be seen or that turn the writing around stay in code, and so does all of a mail's address.
+    const showAway = (link, x) => {
+      if (!link.isConnected) return;
+      // A percent sign stays in code: read, it could make another address of it.
+      const readable = (text) => { try { const plain = text.split('%25').map(decodeURI).join('%25'); return /[\\p{C}\\p{Z}]/u.test(plain) ? text : plain; } catch { return text; } };
+      const isMail = link.protocol === 'mailto:', [first, rest] = isMail ? mailOf(link) : [link.host, readable(link.pathname + link.search + link.hash)], name = make('b', '');
+      name.append(make('bdi', '', first));
+      unlabel(link); tip.classList.add('own', 'away'); tip.classList.toggle('mail', isMail); tip.replaceChildren(name, make('span', '', isMail ? rest && '?' + rest : rest === '/' ? '' : rest));
       place(tip, link, x, (box) => box.left - 8, true);
     };
     const showIssue = async (link, x) => {
@@ -548,12 +567,17 @@ public enum IssuePage {
       first.append(make('span', 'key', issue.key));
       second.append(who); if (issue.due) second.append(make('span', issue.isLate ? 'due late' : 'due', issue.due));
       pop.replaceChildren(tools, ...(issue.above ? [make('div', 'over-title', issue.above)] : []), make('div', 'name', issue.title), first, second, ...(issue.excerpt ? [make('p', 'text', issue.excerpt)] : []));
-      unlabel(link); stay(); shown = link;
+      unlabel(link); stay(); shown = link; opened = stood;
       place(pop, link, x, () => x - 24, false);
     };
     // `waiting` is the name under the pointer whose card is due: it may have to come, or to change, when more is known.
     let shown = null, waiting = null;
     globalThis.hideCards = hide;
+    // The page has changed: what a card is about may be gone, or no longer under the pointer.
+    globalThis.cardsMoved = () => {
+      const isStill = ({ link, top, left }) => { const box = link.isConnected && link.getClientRects()[0]; return !!box && Math.abs(box.top - top) < 1 && Math.abs(box.left - left) < 1; };
+      if (pop.classList.contains('on') && !isStill(opened)) hide(); else if (over && !isStill(stood)) { clearTimeout(wait); letGo(); tip.classList.remove('on'); }
+    };
     globalThis.cardsChanged = () => { if (waiting && waiting.link === over) show(waiting.link, waiting.x); };
     const show = (link, x) => {
       waiting = { link, x };
@@ -561,19 +585,21 @@ public enum IssuePage {
       if (!person) return;
       const face = makeFace(person), name = document.createElement('span');
       face.onerror = () => { face.onerror = null; face.src = person.small; };
-      name.textContent = person.name; tip.classList.remove('own'); tip.replaceChildren(face, name);
+      name.textContent = person.name; tip.classList.remove('own', 'away'); tip.replaceChildren(face, name);
       place(tip, link, x, (box) => box.left - 8, true);
     };
     document.addEventListener('mouseover', (event) => {
       // A link passed on the way here is over, too.
-      if (pop.contains(event.target)) { clearTimeout(wait); over = null; return stay(); }
+      if (pop.contains(event.target)) { clearTimeout(wait); letGo(); tip.classList.remove('on'); return stay(); }
       // The page is told of the pointer over the comment field too.
       const link = event.clientY <= innerHeight - covered() ? event.target.closest?.('a[href]') ?? null : null, x = event.clientX;
       if (link && link === over) return;
       leave();
       if (!link) return;
+      const { top, left } = link.getClientRects()[0] ?? {}; stood = { link, top, left };
       if (link === shown && pop.classList.contains('on')) { over = link; return stay(); }
       if (accountOf(link)) { over = link; wait = setTimeout(() => show(link, x), 300); } else if (issueOf(link)) { over = link; wait = isOwn(link) ? setTimeout(() => showOwn(link, x), 300) : setTimeout(() => showIssue(link, x), 450); }
+      else if (isAway(link)) { over = link; link.setAttribute('data-over', ''); wait = setTimeout(() => showAway(link, x), 300); }
     });
     document.addEventListener('mouseout', (event) => { if (!event.relatedTarget) leave(); });
     // What is pressed on the card has to be there still when the button goes up.
@@ -737,6 +763,7 @@ public enum IssuePage {
       line.append(...faces.map(makeFace), text); main.append(line);
     }
     if (seen) scrollBy(0, seen.getBoundingClientRect().top - top);
+    globalThis.cardsMoved?.();
     """
 
     /// Points the site's own images at the app's loader. Other hosts stay blocked by the page's policy.
@@ -858,8 +885,11 @@ public enum IssuePage {
     a.person, a.person:visited { color: inherit; } a.face { flex: none; height: fit-content; border-radius: 50%; } a.face > * { display: block; } a.face:hover { text-decoration: none; }
     #person-card { position: fixed; z-index: 2; display: flex; align-items: center; gap: 10px; max-width: 280px; box-sizing: border-box; padding: 9px 14px 9px 9px; border-radius: 13px; background: var(--cell); color: var(--text); font: 600 14px/20px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 6px 20px #0000002e; pointer-events: none; visibility: hidden; opacity: 0; }
     #person-card.own { padding: 5px 10px; border-radius: 9px; font: 500 12px/18px ui-sans-serif, -apple-system, sans-serif; }
+    #person-card.away { max-width: min(420px, calc(100vw - 16px)); gap: 0; font-weight: 400; color: var(--subtle); } .away b { flex: none; max-width: 100%; direction: rtl; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); } .away bdi { direction: ltr; }
+    #person-card.mail { display: block; } .mail :is(b, span) { white-space: normal !important; overflow-wrap: anywhere; }
+    a[data-over], a[data-over]:visited { border-radius: 4px; color: color-mix(in srgb, var(--link) 75%, var(--text)); background: color-mix(in srgb, var(--link) 13%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--link) 13%, transparent); text-decoration: none; }
     #person-card.on { visibility: visible; opacity: 1; } #person-card .avatar { width: 40px; height: 40px; font-size: 16px; line-height: 40px; } #person-card span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #issue-card { position: fixed; z-index: 2; overflow-y: auto; overscroll-behavior: contain; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 12px 14px; border-radius: 13px; background: var(--cell); color: var(--text); font: 13px/19px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 8px 24px #0000002e; visibility: hidden; opacity: 0; } #issue-card.on { visibility: visible; opacity: 1; }
+    #issue-card { position: fixed; z-index: 2; overflow-y: auto; overscroll-behavior: contain; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 12px 14px; border-radius: 13px; background: var(--cell); color: var(--text); font: 13px/19px ui-sans-serif, -apple-system, sans-serif; box-shadow: var(--edge), 0 8px 24px #0000002e; visibility: hidden; opacity: 0; } #issue-card:not(.on) { pointer-events: none; } #issue-card.on { visibility: visible; opacity: 1; }
     #issue-card .tools { position: absolute; top: 6px; right: 6px; display: flex; } #issue-card .tool, #issue-card .tool:visited { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--subtle); display: grid; place-items: center; } #issue-card .tool:hover { background: var(--neutral); color: var(--text); } #issue-card .tool.done { color: var(--link); } #issue-card .tool .glyph { margin: 0; }
     #issue-card .over-title { margin: 0 62px 4px 0; font-size: 12px; line-height: 16px; color: var(--subtlest); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #issue-card .name { font-size: 15px; line-height: 21px; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } #issue-card .tools + .name { margin-right: 62px; }
     #issue-card .fact { display: flex; align-items: center; gap: 8px; margin-top: 8px; } #issue-card .key { font-size: 12px; color: var(--subtlest); font-variant-numeric: tabular-nums; } #issue-card .whose { display: flex; align-items: center; gap: 6px; min-width: 0; } #issue-card .whose .avatar { width: 20px; height: 20px; font-size: 10px; line-height: 20px; } #issue-card .whose span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #issue-card .due { margin-left: auto; flex: none; font-size: 12px; color: var(--subtlest); } #issue-card .late { color: var(--late); font-weight: 600; }

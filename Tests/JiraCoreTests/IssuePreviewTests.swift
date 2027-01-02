@@ -167,9 +167,10 @@ import WebKit
         // A person's card is as it was, with the picture.
         #expect(try await over("#comment-1 a.person") == "박박가람,false,false")
         #expect(loader.asked.isEmpty)
-        // One whose key only begins like it, one of another site, and one that a click opens in the browser.
+        // One whose key only begins like it.
         #expect(try await over("#comment-2 .body a:nth-child(3)", wait: 600)?.hasPrefix("-") == true && loader.asked.count == 1)
-        for other in [4, 5] { #expect(try await over("#comment-2 .body a:nth-child(\(other))", wait: 600)?.hasPrefix("-") == true && loader.asked.count == 1) }
+        // One of another site, and one that a click opens in the browser.
+        for (other, address) in [(4, "example.com/browse/AB-2"), (5, "example.atlassian.net/browse/AB-2")] { #expect(try await over("#comment-2 .body a:nth-child(\(other))", wait: 600) == "\(address),true,false" && loader.asked.count == 1) }
         func go(_ id: Any) async throws -> [Double]? {
             try await run("""
             // They stand still in a view that isn't on a screen.

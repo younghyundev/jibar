@@ -412,7 +412,7 @@
 "이 댓글로 가기" = "Go to This Comment";
 "다른 티켓" = "Other Tickets";
 "진행 중인 다른 티켓이 없습니다" = "No other open tickets";
-"기한 지남 %lld" = "Overdue: %lld";
+"기한 초과 %lld" = "Overdue: %lld";
 "펼침" = "Expanded";
 "열기" = "Open";
 "프로필" = "Profile";

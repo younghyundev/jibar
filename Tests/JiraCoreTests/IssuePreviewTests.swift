@@ -17,7 +17,7 @@ import WebKit
         let today = try #require(JiraDay.date("2026-12-30")), card = try #require(IssuePreview(object)).card(site: site, today: today)
         #expect(card["url"] as? String == "https://example.atlassian.net/browse/AB-2" && card["title"] as? String == "정렬 <기준>" && card["above"] as? String == "AB-9 위")
         #expect(card["status"] as? String == "작업 중" && card["color"] as? String == "blue" && card["name"] as? String == "박가람" && card["excerpt"] as? String == "올린 순서와 이름 순서")
-        #expect(card["due"] as? String == localized("\(2)일 지남") && card["isLate"] as? Bool == true)
+        #expect(card["due"] as? String == localized("\(2)일 초과") && card["isLate"] as? Bool == true)
         // Nothing but the key. A day that has passed says nothing about what is done.
         let bare = try #require(IssuePreview(["key": "AB-3", "fields": ["duedate": "2026-12-28", "assignee": NSNull(), "description": NSNull(), "status": ["name": "완료", "statusCategory": ["key": "done"]]]])).card(site: site, today: today)
         #expect(bare["title"] as? String == "AB-3" && bare["isNobody"] as? Bool == true && bare["due"] as? String == "" && bare["excerpt"] as? String == "" && bare["above"] as? String == "")

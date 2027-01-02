@@ -138,7 +138,7 @@ struct ProfilePanel: View {
                     ForEach(StatusGroup.groups(work)) { group in
                         HStack(spacing: 4) { StatusTag(name: group.status, category: group.category); Text("\(group.issues.count)").scaledFont(11).monospacedDigit().foregroundStyle(.secondary) }
                     }
-                    if late > 0 { Text("기한 지남 \(late)").scaledFont(11, .semibold).foregroundStyle(Color.late).padding(.vertical, 1.5) }
+                    if late > 0 { Text("기한 초과 \(late)").scaledFont(11, .semibold).foregroundStyle(Color.late).padding(.vertical, 1.5) }
                 }
             }
         }

@@ -98,7 +98,7 @@
 			<string>%lld days left</string>
 		</dict>
 	</dict>
-	<key>%lld일 지남</key>
+	<key>%lld일 초과</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
 		<string>%#@count@</string>

@@ -63,7 +63,7 @@ struct DetailsPanel: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if let deadline {
-                    Text(deadline.text).scaledFont(17, .semibold).foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.primary)).fixedSize()
+                    Text(deadline.text).scaledFont(17, .semibold).foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(Color.late) : AnyShapeStyle(.primary)).fixedSize()
                 } else {
                     Text(details.due == nil ? "기한 없음" : "일정").scaledFont(13, .medium).foregroundStyle(.secondary).fixedSize()
                 }
@@ -298,16 +298,18 @@ private struct PersonPicker: View {
     /// The name `people` were found for.
     @State private var answered = ""
     @State private var error: String?
+    @State private var attempts = 0
 
     var body: some View {
-        PickerList(text: $name, prompt: localized("이름"), note: error ?? (people?.isEmpty == true ? localized("찾은 사람이 없습니다") : nil), isLoading: people == nil && error == nil) {
+        PickerList(text: $name, prompt: localized("이름"), note: error ?? (people?.isEmpty == true ? localized("찾은 사람이 없습니다") : nil), isLoading: people == nil && error == nil, again: error == nil ? nil : { attempts += 1 }) {
             if allowsNone, name.isEmpty, chosen != nil { PickerRow(name: localized("담당자 없음"), isOn: false) { choose(nil) } }
             ForEach(people ?? []) { person in
                 PickerRow(name: person.name, person: person, note: person.note(among: people ?? []), isOn: person.id == chosen?.id) { choose(person) }
             }
             .disabled(answered != name).opacity(answered != name ? 0.4 : 1)
         }
-        .task(id: name) {
+        .task(id: [name, "\(attempts)"]) {
+            error = nil
             if !name.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             guard !Task.isCancelled else { return }
             do {
@@ -325,19 +327,20 @@ private struct LabelPicker: View {
     @State private var text = ""
     @State private var known: [String]?
     @State private var error: String?
+    @State private var attempts = 0
 
     var body: some View {
         // Jira's labels have no spaces.
         let typed = text.filter { !$0.isWhitespace }
         let all = chosen + (known ?? []).filter { !chosen.contains($0) }
         let shown = typed.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(typed) }
-        PickerList(text: $text, prompt: localized("레이블"), note: error, isLoading: known == nil && error == nil) {
+        PickerList(text: $text, prompt: localized("레이블"), note: error, isLoading: known == nil && error == nil, again: error == nil ? nil : { error = nil; attempts += 1 }) {
             ForEach(shown, id: \.self) { label in
                 PickerRow(name: label, isOn: chosen.contains(label)) { change(label, !chosen.contains(label)) }
             }
             if known != nil, !typed.isEmpty, !all.contains(typed) { PickerRow(name: localized("새 레이블 「\(typed)」 붙이기"), isOn: false) { change(typed, true) } }
         }
-        .task { do { known = try await load() } catch { self.error = error.localizedDescription } }
+        .task(id: attempts) { do { known = try await load() } catch { if !Task.isCancelled { self.error = error.localizedDescription } } }
     }
 }
 
@@ -346,13 +349,16 @@ private struct PickerList<Rows: View>: View {
     let prompt: String
     let note: String?
     let isLoading: Bool
+    /// After an error.
+    let again: (() -> Void)?
     @ViewBuilder let rows: Rows
     @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField(prompt, text: $text, prompt: Text(prompt)).textFieldStyle(.roundedBorder).labelsHidden().focused($isFocused)
-            if let note { Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if let note { Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).announces(note) }
+            if let again { TroubleButton(name: localized("다시 시도"), action: again) }
             ScrollView { LazyVStack(alignment: .leading, spacing: 0) { rows } }
                 .overlay { if isLoading { ProgressView().controlSize(.small) } }
         }

@@ -217,7 +217,7 @@ private let detailedJSON = """
         transport.on("/rest/api/3/search/jql", 429, "")
         await model.refreshWork()
         await model.refreshWork()
-        #expect(model.work == nil && model.workError?.contains("잠시") == true)
+        #expect(model.work == nil && model.workError?.text.contains("잠시") == true)
     }
 
     @Test func findsPeople() async throws {

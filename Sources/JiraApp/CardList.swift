@@ -15,6 +15,8 @@ struct CardList<ID: Hashable & Sendable, Content: View>: View {
             ScrollView {
                 // Not lazy: `scrollTo` doesn't find an issue in a card that isn't there yet, and there are a hundred at most.
                 VStack(alignment: .leading, spacing: 8) { content }.environment(\.isOverBackdrop, true).padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 10)
+                    // What lies over an empty list has the whole width too.
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .focusable().focused($isFocused).focusEffectDisabled()
             // A click on a card is where the keys go on from.
@@ -45,11 +47,13 @@ struct NoticeList: View {
         .animation(Motion.rows, value: model.notices.map(\.id))
         .task(id: model.lastLook) { await model.lookUpIssues(groups) }
         .overlay {
-            if model.notices.isEmpty, model.listError == nil { Text(model.hasLooked ? "알림이 없습니다" : "알림을 불러오는 중…").foregroundStyle(.secondary) }
+            if !model.hasLooked, let error = model.listError {
+                TroubleNote(title: localized("알림을 불러오지 못했습니다"), advice: error.advice, reason: error.text) { TroubleButton(name: localized("다시 시도")) { Task { await model.refreshAgain() } } }
+            } else if model.notices.isEmpty, model.listError == nil { Text(model.hasLooked ? "알림이 없습니다" : "알림을 불러오는 중…").foregroundStyle(.secondary) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let text = model.listError ?? (model.usesFallback ? localized("알림함을 읽지 못해 최근에 바뀐 내 이슈를 보여 줍니다. 일부 알림은 빠질 수 있습니다.") : nil) {
-                NoteBar(text: text).padding(.bottom, 8)
+            if model.hasLooked || model.listError == nil, let text = model.listError?.text ?? (model.usesFallback ? localized("알림함을 읽지 못해 최근에 바뀐 내 티켓을 보여 줍니다. 일부 알림은 빠질 수 있습니다.") : nil) {
+                NoteBar(text: text, isNews: model.listError != nil, isOnGlass: true).padding(.bottom, 8)
             }
         }
     }
@@ -80,7 +84,7 @@ struct WorkList: View {
         .overlay { WorkNote(model: model) }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                if model.work != nil, let error = model.workError { NoteBar(text: error).padding(.bottom, 8) }
+                if model.work != nil, let error = model.workError { NoteBar(text: error.text, isOnGlass: true).padding(.bottom, 8) }
                 if let work = model.work, !work.isEmpty { WorkBar(count: work.count, grouping: $grouping) }
             }
         }

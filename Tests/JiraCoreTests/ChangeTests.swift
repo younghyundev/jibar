@@ -55,8 +55,8 @@ private func history(_ items: [IssueHistory.Item], by author: String? = "홍길�
         #expect(lines(item("Sprint", "S 1, S 2", "S 1, S 3", from: "1, 2", to: "1, 3", id: "customfield_4")) == ["스프린트 S 2 → S 3"])
         let many = (1...20).map { "Sprint \($0)" }
         #expect(lines(item("Sprint", many.dropLast().joined(separator: ", "), many.joined(separator: ", "), id: "customfield_4")) == ["스프린트 Sprint 19 → Sprint 20"])
-        #expect(lines(item("Link", nil, "This issue relates to AB-2", from: "", to: "AB-2", id: "Link")) == ["연결된 이슈 AB-2"])
-        #expect(lines(item("Link", nil, "This issue relates to AB-2", to: "AB-2", id: "Link")) == ["연결된 이슈 AB-2"])
+        #expect(lines(item("Link", nil, "This issue relates to AB-2", from: "", to: "AB-2", id: "Link")) == ["연결된 티켓 AB-2"])
+        #expect(lines(item("Link", nil, "This issue relates to AB-2", to: "AB-2", id: "Link")) == ["연결된 티켓 AB-2"])
     }
 
     private func changes(for notices: [Notice], in histories: [IssueHistory]) -> [Notice.ID: [Change]] { IssueHistory.matches(for: notices, in: histories).mapValues(\.changes) }

@@ -36,7 +36,8 @@ struct DocumentWriter {
         }
         var html = ""
         for part in parts {
-            let title = try part.title.map { try write($0, 1) } ?? ""
+            // Beside "linked tickets" and "comments" for VoiceOver, whatever level was written.
+            let title = try part.title.map { try write($0, 1, isSection: true) } ?? ""
             let inner = try part.content.trimmingBlank().map { try write($0, 1) }.joined()
             if title.isEmpty, inner.isEmpty { continue }
             html += "<div class=\"sec\">\(title)\(inner.isEmpty ? "" : "<div class=\"in\">\(inner)</div>")</div>"
@@ -56,7 +57,7 @@ struct DocumentWriter {
         return html
     }
 
-    private mutating func write(_ node: Node, _ depth: Int) throws -> String {
+    private mutating func write(_ node: Node, _ depth: Int, isSection: Bool = false) throws -> String {
         let attrs = node["attrs"] as? Node ?? [:]
         func text(_ key: String) -> String { HTML.escape(attrs[key] as? String ?? "") }
         func number(_ key: String) -> Double? { (attrs[key] as? NSNumber)?.doubleValue }
@@ -85,7 +86,7 @@ struct DocumentWriter {
             return "<p\(hasLines ? " class=\"lines\"" : "")\(Self.layout(node))>\(inner.isEmpty ? "<br>" : inner)</p>"
         case "heading":
             let level = Self.headingLevel(node)
-            return "<h\(level)\(Self.layout(node))>\(try children(node, depth))</h\(level)>"
+            return "<h\(level)\(isSection && level != 2 ? " aria-level=\"2\"" : "")\(Self.layout(node))>\(try children(node, depth))</h\(level)>"
         case "bulletList": return "<ul\(Self.isLinks(node) ? " class=\"links\" role=\"list\"" : "")>\(try children(node, depth))</ul>"
         case "orderedList": return "<ol start=\"\(Int(exactly: number("order") ?? 1) ?? 1)\">\(try children(node, depth))</ol>"
         case "listItem": return "<li>\(try children(node, depth))</li>"

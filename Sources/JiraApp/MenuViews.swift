@@ -88,11 +88,14 @@ struct MenuPanel: View {
             // Only once all is known to be read.
             if model.hasLooked, !model.isMarkingAll, model.listError == nil, !model.usesFallback, !model.hasMoreUnread {
                 AllRead(underWay: model.underWay) { tab = .work }.task { if model.work == nil { await model.refreshWork() } }.transition(Motion.row)
+            } else if !model.hasLooked, let error = model.listError {
+                TroubleNote(title: localized("알림을 불러오지 못했습니다"), advice: error.advice, reason: error.text) { TroubleButton(name: localized("다시 시도")) { Task { await model.refreshAgain() } } }
             } else {
-                Text(model.isMarkingAll ? localized("읽음으로 바꾸는 중…") : model.listError ?? (!model.hasLooked ? localized("알림을 불러오는 중…") : model.usesFallback ? localized("알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다") : localized("안 읽은 알림을 더 불러오는 중…")))
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16)
+                Text(model.isMarkingAll ? localized("읽음으로 바꾸는 중…") : model.listError?.text ?? (!model.hasLooked ? localized("알림을 불러오는 중…") : model.usesFallback ? localized("알림함을 읽지 못해 안 읽은 알림을 알 수 없습니다") : localized("안 읽은 알림을 더 불러오는 중…")))
+                    .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(16).announces(model.isMarkingAll ? "" : model.listError?.text ?? "")
             }
         } else {
+            if let error = model.listError { NoteBar(text: error.text, isOnGlass: true) }
             let groups = NoticeGroup.groups(unread)
             let lines = groups.map { min($0.notices.count, NoticeCard.lineLimit) }.reduce(0, +)
             MenuList(guess: CGFloat(lines * 28 + groups.count * 58) * zoom, limit: listLimit, shown: $list) {
@@ -115,7 +118,7 @@ struct MenuPanel: View {
 
     @ViewBuilder private var work: some View {
         VStack(spacing: 0) {
-            if model.work != nil, let error = model.workError { NoteBar(text: error) }
+            if model.work != nil, let error = model.workError { NoteBar(text: error.text, isOnGlass: true) }
             if let work = model.work, !work.isEmpty {
                 WorkBar(count: work.count, grouping: $grouping)
                 MenuList(guess: workHeight, limit: listLimit, shown: $list) {

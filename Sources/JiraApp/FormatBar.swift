@@ -52,7 +52,7 @@ struct LinkField: View {
                     .textFieldStyle(.roundedBorder).labelsHidden().focused($isFocused).onSubmit(save).frame(width: 240)
                 Button("넣기", action: save)
             }
-            if isWrong { Text("주소를 확인하세요").foregroundStyle(.red).scaledFont(12) }
+            if isWrong { Text("주소를 확인하세요").foregroundStyle(Color.late).scaledFont(12) }
         }
         .padding(12).onAppear { isFocused = true }
     }

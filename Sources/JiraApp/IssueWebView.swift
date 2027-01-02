@@ -37,6 +37,8 @@ struct IssueWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        // Without Option, as in the rest of the window.
+        configuration.preferences.tabFocusesLinks = true
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: IssuePage.imageScheme)
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: AvatarURL.scheme)

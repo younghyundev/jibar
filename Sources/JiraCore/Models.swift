@@ -145,17 +145,39 @@ public enum JiraError: Error, Equatable, LocalizedError {
         switch self {
         case .unauthorized: localized("로그인할 수 없습니다. API 토큰이 만료됐거나 이메일이 다릅니다.")
         case .forbidden: localized("이 내용을 볼 권한이 없습니다.")
-        case .notFound: localized("이슈를 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다.")
+        case .notFound: localized("티켓을 찾을 수 없습니다. 지워졌거나 볼 권한이 없습니다.")
         case .rateLimited: localized("요청이 많아 Jira가 잠시 막았습니다. 조금 뒤에 다시 시도합니다.")
-        case .server(let status): localized("Jira 서버 오류입니다. (\(status))")
+        case .server(let status): localized("Jira 서버 오류입니다. (\(status)) 잠시 뒤 다시 시도하세요.")
         case .api(let message): localized("Jira가 요청을 거절했습니다. \(message)")
         case .network(let message): localized("연결할 수 없습니다. \(message)")
-        case .badResponse: localized("Jira 응답을 읽을 수 없습니다.")
+        case .badResponse: localized("Jira 응답을 읽을 수 없습니다. 잠시 뒤 다시 시도하세요.")
         case .changedMeanwhile: localized("그사이 다른 사람이 이 항목을 바꿨습니다. 지금 값을 확인하고 다시 고르세요.")
         case .comment(let message), .link(let message): message
         case .unconfirmed: localized("저장됐는지 확인하지 못했습니다. 새로고침해서 확인한 뒤 다시 시도하세요.")
         }
     }
+}
+
+/// Why something could not be read.
+public struct Trouble: Equatable, Sendable {
+    public let text: String
+    /// What to do about it, short enough to stand below "couldn't open the ticket".
+    public let advice: String
+
+    init(_ error: Error) {
+        text = error.localizedDescription
+        advice = switch error as? JiraError {
+        case .unauthorized: localized("설정에서 다시 로그인하세요.")
+        case .forbidden: localized("볼 권한이 없습니다.")
+        case .notFound: localized("지워졌거나 볼 권한이 없습니다.")
+        case .rateLimited, .server, .badResponse: localized("잠시 뒤 다시 시도하세요.")
+        case .network: localized("인터넷 연결을 확인하세요.")
+        default: text
+        }
+    }
+
+    /// In words that say both.
+    init(_ text: String) { self.text = text; advice = text }
 }
 
 enum JiraDate {

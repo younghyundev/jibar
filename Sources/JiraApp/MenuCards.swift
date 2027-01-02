@@ -50,6 +50,7 @@ struct NoticeCard: View {
 
     private var unread: [Notice] { group.notices.filter { !$0.isRead } }
     /// What was read steps back, but not where it is open, nor where more contrast is asked for.
+    /// Of its text only the strong one does: the secondary one would be too faint to read.
     private func opacity(_ isRead: Bool) -> Double { marksUnread && isRead && !isOpen && contrast == .standard ? 0.65 : 1 }
 
     var body: some View {
@@ -59,7 +60,7 @@ struct NoticeCard: View {
                 CardButton(action: openAll) {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text(group.title).scaledFont(13, marksUnread && unread.isEmpty ? .regular : .semibold).lineLimit(1)
+                            Text(group.title).scaledFont(13, marksUnread && unread.isEmpty ? .regular : .semibold).lineLimit(1).opacity(opacity(unread.isEmpty))
                             if marksUnread, !unread.isEmpty { Spacer(minLength: 0); Circle().fill(.tint).frame(width: 8, height: 8).accessibilityLabel("안 읽음") }
                         }
                         if let key = group.key {
@@ -68,11 +69,10 @@ struct NoticeCard: View {
                     }
                 }
                 .help(group.title).contextMenu { menu(unread, url: group.key.flatMap { model.client?.site.issueURL($0) } ?? group.notices[0].url) }
-                .opacity(opacity(unread.isEmpty))
                 ForEach(showsAll ? group.notices[...] : group.notices.prefix(Self.lineLimit)) { notice in
-                    CardButton { open(notice) } label: { NoticeLine(notice: notice, isMarked: marksUnread && !notice.isRead && unread.count < group.notices.count) }
+                    CardButton { open(notice) } label: { NoticeLine(notice: notice, isMarked: marksUnread && !notice.isRead && unread.count < group.notices.count, strength: opacity(notice.isRead)) }
                         .accessibilityValue(notice.isRead ? "" : "안 읽음")
-                        .contextMenu { menu(notice.isRead ? [] : [notice], url: notice.url) }.opacity(opacity(notice.isRead)).transition(Motion.row)
+                        .contextMenu { menu(notice.isRead ? [] : [notice], url: notice.url) }.transition(Motion.row)
                 }
                 if !showsAll, group.notices.count > Self.lineLimit {
                     CardButton { withAnimation(Motion.move(0.28)) { showsAll = true } } label: { Text("알림 \(group.notices.count - Self.lineLimit)개 더 보기").scaledFont(11).foregroundStyle(.secondary) }
@@ -118,10 +118,12 @@ private struct NoticeLine: View {
     let notice: Notice
     /// Unread among read ones.
     let isMarked: Bool
+    /// Of the strong text.
+    let strength: Double
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            if let actor = notice.actor { Avatar(name: actor, url: notice.avatar) }
+            if let actor = notice.actor { Avatar(name: actor, url: notice.avatar).opacity(strength) }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     text.scaledFont(12).lineLimit(2)
@@ -129,7 +131,7 @@ private struct NoticeLine: View {
                     if let date = notice.date { Text(recentTime(date)).scaledFont(10).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
                     if isMarked { Circle().fill(.tint).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
                 }
-                if showsValues { ChangeList(changes: notice.changes) }
+                if showsValues { ChangeList(changes: notice.changes, strength: strength) }
                 // Not what the one who reacted wrote.
                 if notice.kind == .reaction, let comment = notice.excerpt {
                     Text(comment).scaledFont(11).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 8)
@@ -143,19 +145,23 @@ private struct NoticeLine: View {
 
     private var text: Text {
         let said = notice.kind == .reaction ? nil : notice.excerpt
-        guard let actor = notice.actor else { return Text(said ?? notice.message) }
+        guard let actor = notice.actor else { return strong(said ?? notice.message) }
         // A long name would leave no room for what was said.
-        let name = Text(actor.count > 12 ? actor.prefix(12) + "…" : actor[...]).fontWeight(.semibold)
+        let name = strong(actor.count > 12 ? actor.prefix(12) + "…" : actor).fontWeight(.semibold)
         if showsValues { return name }
         if let change = notice.changes.first { return name + Text(verbatim: "  ") + Text(change.line).foregroundStyle(.secondary) }
         // Jira's sentence goes on after the name.
-        return name + Text(verbatim: said == nil ? " " : "  ") + Text(said ?? notice.message)
+        return name + Text(verbatim: said == nil ? " " : "  ") + strong(said ?? notice.message)
     }
+
+    private func strong(_ text: String) -> Text { Text(text).foregroundStyle(.primary.opacity(strength)) }
 }
 
 /// What an update changed, a line for each field. Where that is too narrow, the field stands above its values.
 private struct ChangeList: View {
     let changes: [Change]
+    /// Of the new values.
+    let strength: Double
 
     /// Two fields of a site may have the same name.
     private var shown: [(offset: Int, element: Change)] { Array(changes.prefix(Change.limit).enumerated()) }
@@ -187,7 +193,7 @@ private struct ChangeList: View {
     private func name(_ change: Change) -> some View { Text(change.field).foregroundStyle(.secondary) }
 
     private var arrow: Text { Text(verbatim: "→ ").foregroundStyle(.secondary) }
-    private func new(_ text: String) -> Text { Text(text).fontWeight(.medium) }
+    private func new(_ text: String) -> Text { Text(text).fontWeight(.medium).foregroundStyle(.primary.opacity(strength)) }
 
     private func value(_ change: Change) -> Text {
         guard let value = change.value else { return Text("수정됨").foregroundStyle(.secondary) }
@@ -294,7 +300,7 @@ private struct WorkLine: View {
                     Spacer(minLength: 0)
                     if hit.statusCategory != "done", let deadline = Deadline(start: nil, due: hit.due) {
                         Text(deadline.text).scaledFont(11, deadline.daysLeft < 0 ? .semibold : .regular)
-                            .foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).fixedSize()
+                            .foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(Color.late) : AnyShapeStyle(.secondary)).fixedSize()
                     }
                 }
             }

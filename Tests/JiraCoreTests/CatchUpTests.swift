@@ -101,6 +101,15 @@ import Testing
         model.openIssue(IssueLink(key: "AB-1"))
         #expect(await waitUntil { model.open?.isLoading == false })
         #expect(model.open?.error != nil && model.open?.comments == nil)
+        model.reloadIssue()
+        #expect(model.open?.error == nil && model.open?.isLoading == true)
+        #expect(await waitUntil { model.open?.isLoading == false })
+        #expect(model.open?.error != nil)
+        // By itself it asks without a word.
+        model.issueLook = .distantPast
+        await model.catchUp()
+        #expect(model.open?.error != nil && model.open?.isLoading == true)
+        #expect(await waitUntil { model.open?.isLoading == false })
         answer([one]); model.issueLook = .distantPast
         await model.catchUp()
         #expect(await waitUntil { model.open?.comments != nil && model.open?.isLoading == false })

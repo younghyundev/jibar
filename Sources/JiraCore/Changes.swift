@@ -178,7 +178,7 @@ private extension IssueHistory.Item {
         case "comment": localized("댓글")
         case "subtask": localized("하위 항목")
         case "parent", "IssueParentAssociation": localized("상위 항목")
-        case "Link": localized("연결된 이슈")
+        case "Link": localized("연결된 티켓")
         case _ where field == "Sprint": localized("스프린트")
         case _ where field == "Start date": localized("시작 날짜")
         default: field

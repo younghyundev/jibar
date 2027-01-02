@@ -35,7 +35,7 @@ struct WorkNote: View {
         if let work = model.work {
             if work.isEmpty { Text("맡은 작업이 없습니다").foregroundStyle(.secondary) }
         } else if let error = model.workError {
-            Text(error).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(16)
+            TroubleNote(title: localized("작업을 불러오지 못했습니다"), advice: error.advice, reason: error.text) { TroubleButton(name: localized("다시 시도")) { Task { await model.refreshWorkAgain() } } }
         } else {
             ProgressView().controlSize(.small)
         }

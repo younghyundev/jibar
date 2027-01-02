@@ -37,6 +37,12 @@ import WebKit
                                    bodies: [forged]) == "1:0")
     }
 
+    @Test func aSectionStandsBesideTheOtherParts() async throws {
+        let levels = "[...document.querySelectorAll('.description > .body :is(h1, h2, h3, h4)')].map((e) => e.nodeName + (e.getAttribute('aria-level') ?? '')).join()"
+        #expect(try await evaluate(levels, bodies: [], description: "<h3>가</h3><p>1</p><h4>작은</h4><h3>나</h3>") == "H32,H4,H32")
+        #expect(try await evaluate(levels, bodies: [], description: "<h2>가</h2><p>1</p><h3>작은</h3>") == "H2,H3")
+    }
+
     @Test func jirasOwnHTMLHasBoxesToo() async throws {
         let html = "<p> </p>앞 <b>글</b><p></p>\n<h2><a name=\"a\"></a>가</h2>\n<p>1</p><hr>글<h3>작은</h3><p>2</p><hr>\n<h2>나</h2><p><img src=\"/images/a.png\"></p>"
         #expect(try await evaluate("document.querySelector('.description > .body').innerHTML", bodies: ["<h2>댓글</h2><p>글</p>"], description: html)

@@ -27,7 +27,7 @@ import Testing
         // What stands before the first heading, a smaller heading, blank lines at the ends and between.
         #expect(html(p(t("앞")), h(2, "가"), blank, p(t("1")), blank, p(t("2")), h(3, "작은"), space, rule, h(2, "나"), rule, blank)
             == "<div class=\"sec\"><div class=\"in\"><p>앞</p></div></div><div class=\"sec\"><h2>가</h2><div class=\"in\"><p>1</p><p><br></p><p>2</p><h3>작은</h3></div></div><div class=\"sec\"><h2>나</h2></div>")
-        #expect(html(blank, h(4, "가"), p(t("1"))) == "<div class=\"sec\"><h4>가</h4><div class=\"in\"><p>1</p></div></div>")
+        #expect(html(blank, h(4, "가"), p(t("1"))) == "<div class=\"sec\"><h4 aria-level=\"2\">가</h4><div class=\"in\"><p>1</p></div></div>")
         #expect(html(p(t("글", "{\"type\":\"strong\"}"))) == "<div class=\"sec\"><div class=\"in\"><p><strong>글</strong></p></div></div>")
         #expect(html(p(t("1")), rule, p(t("2"))) == "<div class=\"sec\"><div class=\"in\"><p>1</p><hr><p>2</p></div></div>")
         #expect(html(blank) == "")

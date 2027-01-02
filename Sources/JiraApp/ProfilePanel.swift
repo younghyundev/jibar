@@ -138,7 +138,7 @@ struct ProfilePanel: View {
                     ForEach(StatusGroup.groups(work)) { group in
                         HStack(spacing: 4) { StatusTag(name: group.status, category: group.category); Text("\(group.issues.count)").scaledFont(11).monospacedDigit().foregroundStyle(.secondary) }
                     }
-                    if late > 0 { Text("기한 지남 \(late)").scaledFont(11, .semibold).foregroundStyle(.red).padding(.vertical, 1.5) }
+                    if late > 0 { Text("기한 지남 \(late)").scaledFont(11, .semibold).foregroundStyle(Color.late).padding(.vertical, 1.5) }
                 }
             }
         }
@@ -156,7 +156,7 @@ struct ProfilePanel: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     StatusTag(name: hit.status, category: hit.statusCategory)
                     if let deadline = Deadline(start: nil, due: hit.due) {
-                        Text(deadline.text).scaledFont(11, deadline.daysLeft < 0 ? .semibold : .regular).foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                        Text(deadline.text).scaledFont(11, deadline.daysLeft < 0 ? .semibold : .regular).foregroundStyle(deadline.daysLeft < 0 ? AnyShapeStyle(Color.late) : AnyShapeStyle(.secondary))
                     }
                 }
                 .fixedSize()

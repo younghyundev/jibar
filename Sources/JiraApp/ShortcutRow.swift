@@ -28,7 +28,7 @@ struct ShortcutRow: View {
         if recorder.isOn, recorder.problem == nil {
             Text("새 단축키를 누르세요. esc를 누르면 취소합니다.").font(.callout).foregroundStyle(.secondary)
         } else if let problem = recorder.problem ?? (session.hotKeyFailed ? localized("이 단축키를 쓸 수 없습니다. 다른 것으로 바꾸세요.") : nil) {
-            Text(problem).font(.callout).foregroundStyle(.red)
+            Text(problem).font(.callout).foregroundStyle(Color.late)
         }
     }
 }

@@ -24,7 +24,7 @@ struct VersionSummary: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if let progress { Text(progress).scaledFont(11).monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 Spacer(minLength: 4)
-                if let time { Text(time.text).scaledFont(11, time.isLate ? .semibold : .regular).foregroundStyle(time.isLate ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).fixedSize() }
+                if let time { Text(time.text).scaledFont(11, time.isLate ? .semibold : .regular).foregroundStyle(time.isLate ? AnyShapeStyle(Color.late) : AnyShapeStyle(.secondary)).fixedSize() }
                 if !isHead { Image(systemName: "chevron.right").scaledFont(9, .semibold).foregroundStyle(.secondary).accessibilityHidden(true) }
             }
         }

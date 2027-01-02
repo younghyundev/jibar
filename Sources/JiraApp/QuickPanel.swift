@@ -18,7 +18,7 @@ final class QuickPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         isOpaque = false; backgroundColor = .clear; hasShadow = true
         isReleasedWhenClosed = false; hidesOnDeactivate = false; animationBehavior = .utilityWindow
-        title = localized("이슈 찾기")
+        title = localized("티켓 찾기")
         contentView = NSHostingView(rootView: QuickSearchView(search: search, width: Self.width, choose: { [weak self] in self?.choose() }, command: { [weak self] in self?.handle($0) ?? false }, resized: { [weak self] in self?.resize(to: $0) }))
     }
 
@@ -83,7 +83,7 @@ private struct QuickSearchView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").font(.system(size: 22, weight: .medium)).foregroundStyle(.secondary).accessibilityHidden(true)
-                QuickField(text: $search.text, size: 24, label: localized("이슈 찾기"), command: command)
+                QuickField(text: $search.text, size: 24, label: localized("티켓 찾기"), command: command)
                 if search.isWaiting, !search.needsLogin { ProgressView().controlSize(.small) }
             }
             .padding(.horizontal, 18).frame(height: 60)
@@ -119,7 +119,7 @@ private struct QuickSearchView: View {
         if search.isEmpty, !search.needsLogin { return nil }
         if search.needsLogin { return localized("로그인이 필요합니다. Return을 누르면 앱이 열립니다.") }
         if search.isWaiting { return nil }
-        return search.error ?? (search.hits.isEmpty ? localized("찾은 이슈가 없습니다. 번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다.") : nil)
+        return search.error ?? (search.hits.isEmpty ? localized("찾은 티켓이 없습니다. 번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다.") : nil)
     }
 }
 

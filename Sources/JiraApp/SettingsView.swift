@@ -51,7 +51,7 @@ struct GeneralSettings: View {
                 if loginItem == .requiresApproval {
                     LabeledContent("시스템 설정에서 허용해야 합니다") { Button("시스템 설정 열기") { SMAppService.openSystemSettingsLoginItems() } }
                 }
-                if let startError { Text(startError).font(.callout).foregroundStyle(.red) }
+                if let startError { Text(startError).font(.callout).foregroundStyle(Color.late) }
             }
             LanguageSettings(session: session)
             UpdateSettings(session: session)
@@ -114,9 +114,9 @@ struct AlertSettings: View {
             }
             Section {
                 ForEach(NoticeKind.allCases, id: \.self) { MuteToggle(name: $0.name, key: Alerts.mutedKey($0)) }
-                MuteToggle(name: localized("지켜보기만 하는 이슈의 알림"), key: Alerts.mutesWatchingKey)
+                MuteToggle(name: localized("지켜보기만 하는 티켓의 알림"), key: Alerts.mutesWatchingKey)
             } header: { Text("배너로 받을 알림") } footer: {
-                Text("끈 알림도 목록에는 나옵니다. 나를 멘션한 알림은 지켜보기만 하는 이슈여도 옵니다.").font(.callout).foregroundStyle(.secondary)
+                Text("끈 알림도 목록에는 나옵니다. 나를 멘션한 알림은 지켜보기만 하는 티켓이어도 옵니다.").font(.callout).foregroundStyle(.secondary)
             }
             .disabled(!wantsBanners)
         }
@@ -159,7 +159,7 @@ private extension NoticeKind {
         case .assignment: localized("담당자 지정")
         case .change: localized("상태와 내용 변경")
         case .reaction: localized("이모지 반응")
-        case .other: localized("그 밖 (새 이슈, 기한 등)")
+        case .other: localized("그 밖 (새 티켓, 기한 등)")
         }
     }
 }

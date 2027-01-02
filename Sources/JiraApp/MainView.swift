@@ -91,7 +91,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("이슈 찾기", text: $model.query, prompt: Text("검색"))
+            TextField("티켓 찾기", text: $model.query, prompt: Text("검색"))
                 .textFieldStyle(.plain).labelsHidden().focused($isFocused)
                 .onSubmit { Task { await model.goToQuery() } }
                 .onExitCommand { model.query = "" }
@@ -99,7 +99,7 @@ struct SearchField: View {
                 Button("지우기", systemImage: "xmark.circle.fill") { model.query = ""; isFocused = true }
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("지우기 (esc)")
             } else if !isFocused {
-                Text(verbatim: "⇧⌘F").scaledFont(11).foregroundStyle(.tertiary).accessibilityHidden(true)
+                Text(verbatim: "⇧⌘F").scaledFont(11).foregroundStyle(.secondary).accessibilityHidden(true)
             }
         }
         .scaledFont(13).padding(.horizontal, 8).padding(.vertical, 6)
@@ -127,9 +127,9 @@ struct HitList: View {
             if model.isAwaitingHits {
                 ProgressView()
             } else if let error = model.searchError {
-                ContentUnavailableView("검색하지 못했습니다", systemImage: "exclamationmark.triangle", description: Text(error))
+                TroubleNote(title: localized("검색하지 못했습니다"), advice: error.advice, reason: error.text) { TroubleButton(name: localized("다시 시도")) { Task { await model.searchAgain() } } }
             } else if model.hits?.isEmpty == true {
-                ContentUnavailableView("찾은 이슈가 없습니다", systemImage: "magnifyingglass", description: Text("번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다."))
+                ContentUnavailableView("찾은 티켓이 없습니다", systemImage: "magnifyingglass", description: Text("번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다."))
             }
         }
     }
@@ -192,7 +192,8 @@ struct DetailView: View {
         VStack(spacing: 0) {
             // Above both, so it shows whichever of them does.
             if let open = model.open, let issue = open.issue {
-                if let error = open.error { NoteBar(text: error) }
+                // Without the comments the error stands in their place, where that is in sight.
+                if open.comments != nil || hidesText, let error = open.error { NoteBar(text: error.text) }
                 if let error = model.editError(issue.key) { NoteBar(text: error) }
             }
             columns
@@ -234,11 +235,13 @@ struct DetailView: View {
     /// In a narrow window the text has given its place.
     private func showText() { if isNarrow { showsInstead = false; model.closeAside() } }
 
+    private var showsPanel: Bool { model.hasAside || (isNarrow ? showsInstead : showsDetails) }
+    private var hidesText: Bool { isNarrow && showsPanel && model.open?.issue != nil }
+
     private var columns: some View {
         HStack(spacing: 0) {
             // Without the room for both, the details take the place of the text while they are asked for.
-            let showsPanel = model.hasAside || (isNarrow ? showsInstead : showsDetails)
-            if !(isNarrow && showsPanel && model.open?.issue != nil) { content.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if !hidesText { content.frame(maxWidth: .infinity, maxHeight: .infinity) }
             if showsPanel, let issue = model.open?.issue, let account = model.client?.account {
                 if !isNarrow { Divider() }
                 ZStack {
@@ -306,12 +309,11 @@ struct DetailView: View {
                         .background { ClickStop() }
                     }
                 } else if let error = open.error {
-                    ContentUnavailableView {
-                        Label("이슈를 열 수 없습니다", systemImage: "exclamationmark.triangle")
-                    } description: { Text(error) } actions: {
-                        Button("다시 시도") { model.reloadIssue() }
-                        if let url = model.client?.site.issueURL(open.link.key) { Button("브라우저에서 열기") { openInBrowser(url) } }
+                    TroubleNote(title: localized("티켓을 열지 못했습니다"), advice: error.advice, reason: error.text) {
+                        TroubleButton(name: localized("다시 시도"), action: { model.reloadIssue() })
+                        if let url = model.client?.site.issueURL(open.link.key) { TroubleButton(name: localized("브라우저에서 열기")) { openInBrowser(url) } }
                     }
+                    .frame(maxHeight: .infinity)
                     // The comment field isn't there to hold them.
                     VStack(alignment: .leading, spacing: 8) { UnsentReplies(model: model, key: open.link.key, isFree: nil) }.padding(.horizontal, 24).padding(.bottom, 12)
                 } else {
@@ -340,6 +342,10 @@ private struct ClickStop: NSViewRepresentable {
 
 struct NoteBar: View {
     let text: String
+    /// Not of what stays as it is for long.
+    var isNews = true
+    /// Over a list whose background shows what is behind the window.
+    var isOnGlass = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -348,7 +354,8 @@ struct NoteBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             Divider()
         }
-        .background(.background)
+        .background(isOnGlass ? AnyShapeStyle(.clear) : AnyShapeStyle(.background))
+        .announces(isNews ? text : "")
     }
 }
 

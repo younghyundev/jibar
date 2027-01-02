@@ -209,7 +209,7 @@ public struct JiraClient: Sendable {
         return try decode(SearchReply.self, data).issues.map { issue in
             let updated = issue.fields.updated ?? ""
             return Notice(id: "\(Notice.searchPrefix)\(issue.key)@\(updated)", source: .search, date: JiraDate.parse(updated), isRead: true,
-                          message: localized("최근에 바뀐 이슈 · \(issue.fields.status?.name ?? "")"), actor: nil,
+                          message: localized("최근에 바뀐 티켓 · \(issue.fields.status?.name ?? "")"), actor: nil,
                           title: "\(issue.key) \(issue.fields.summary ?? "")", excerpt: nil,
                           url: site.issueURL(issue.key), issue: IssueLink(key: issue.key, commentID: nil))
         }

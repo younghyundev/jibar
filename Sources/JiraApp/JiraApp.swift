@@ -29,7 +29,7 @@ struct JiraApp: App {
                 Button("본문에서 찾기") { delegate.session.find() }.keyboardShortcut("f")
                 Button("다음 찾기") { delegate.session.findAgain() }.keyboardShortcut("g")
                 Button("이전 찾기") { delegate.session.findAgain(backwards: true) }.keyboardShortcut("g", modifiers: [.command, .shift])
-                Button("이슈 찾기") { delegate.session.findRequests += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("티켓 찾기") { delegate.session.findRequests += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
                 Divider()
                 Button("티켓 링크 복사") { delegate.session.copyLink() }
                     .keyboardShortcut("c", modifiers: [.command, .shift])

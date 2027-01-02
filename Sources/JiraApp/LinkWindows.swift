@@ -71,7 +71,7 @@ struct LinkAdder: View {
     }
 
     private var note: String {
-        finder.isWaiting ? localized("찾는 중") : finder.isEmpty ? localized("연결할 티켓을 찾아 고르세요.") : localized("찾은 이슈가 없습니다. 번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다.")
+        finder.isWaiting ? localized("찾는 중") : finder.isEmpty ? localized("연결할 티켓을 찾아 고르세요.") : localized("찾은 티켓이 없습니다. 번호 전체나 제목에 있는 단어의 앞부분으로 찾습니다.")
     }
 
     private var rows: some View {
@@ -144,7 +144,7 @@ private struct LinkRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(hit.key).scaledFont(12).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).fixedSize()
-            Text(hit.summary).scaledFont(13).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(hit.summary).scaledFont(13).lineLimit(1).help(hit.summary).frame(maxWidth: .infinity, alignment: .leading)
             if isLinked { Text("이미 연결됨").scaledFont(12).foregroundStyle(.secondary) } else if !hit.status.isEmpty {
                 HStack(spacing: 5) {
                     Circle().fill(StatusLabel.color(hit.statusCategory)).frame(width: 8, height: 8).accessibilityHidden(true)
@@ -178,7 +178,7 @@ struct LinkDropper: View {
                 if remover.isRemoving { ProgressView().controlSize(.small).accessibilityLabel("연결을 해제하는 중") }
                 Group {
                     Button("취소", role: .cancel, action: close).keyboardShortcut(.cancelAction)
-                    Button(role: .destructive) { Task { if await remover.remove() { close() } } } label: { Text("해제").foregroundStyle(.red) }
+                    Button(role: .destructive) { Task { if await remover.remove() { close() } } } label: { Text("해제").foregroundStyle(Color.late) }
                 }
                 // It can't be taken back any more.
                 .disabled(remover.isRemoving)

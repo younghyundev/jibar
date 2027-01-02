@@ -44,8 +44,8 @@ struct LoginView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if isBoxed { boxes } else { rows }
-            if let message = message ?? session.model.listError {
-                Label(message, systemImage: "exclamationmark.circle").foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            if let message = message ?? session.model.listError?.text {
+                Label(message, systemImage: "exclamationmark.circle").foregroundStyle(Color.late).fixedSize(horizontal: false, vertical: true)
             }
             Button(action: logIn) {
                 HStack(spacing: 6) {
@@ -82,7 +82,7 @@ struct LoginView: View {
                 Divider()
                 domain.padding(.horizontal, 12).frame(maxHeight: .infinity).background(.primary.opacity(0.045))
             } note: {
-                if let companyNote { Text(companyNote).font(.callout).foregroundStyle(.red) }
+                if let companyNote { Text(companyNote).font(.callout).foregroundStyle(Color.late) }
             }
             box(localized("이메일"), .email) { emailField.padding(.horizontal, 12) }
             box(localized("API 토큰"), .token) { tokenField.padding(.horizontal, 12) } action: {
@@ -100,7 +100,7 @@ struct LoginView: View {
     private var rows: some View {
         VStack(spacing: 0) {
             row(localized("회사 주소"), .company) { HStack(spacing: 0) { companyField; domain } }
-            if let companyNote { Text(companyNote).font(.callout).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, 8) }
+            if let companyNote { Text(companyNote).font(.callout).foregroundStyle(Color.late).frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, 8) }
             Divider()
             row(localized("이메일"), .email) { emailField }
             Divider()

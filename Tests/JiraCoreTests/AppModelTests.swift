@@ -85,6 +85,9 @@ import Testing
         transport.on("JiraAppInbox", 429, "")
         model.connect(client(transport))
         #expect(await waitUntil { model.listError != nil && !model.isRefreshing })
+        // Trying again asks nothing yet, so it must not look as if it did.
+        await model.refreshAgain()
+        #expect(model.listError != nil)
         try? await Task.sleep(for: .milliseconds(50))
         #expect(transport.requests("/rest/api/3/myself").isEmpty)
     }
@@ -177,7 +180,7 @@ import Testing
         await model.markAllRead()
         let marked = transport.requests("JiraAppMarkRead").map { (FakeTransport.body($0)["variables"] as? [String: Any])?["ids"] as? [String] ?? [] }
         #expect(marked.map(\.count) == [50, 12] && Set(marked.joined()) == Set(["a", "new"] + many.map(\.0)))
-        #expect(model.unreadCount == 0 && !model.isMarkingAll && !model.canMarkAll && model.listError?.contains("1개는 안 읽음") == true)
+        #expect(model.unreadCount == 0 && !model.isMarkingAll && !model.canMarkAll && model.listError?.text.contains("1개는 안 읽음") == true)
     }
 
     @Test func pagesThatRepeatEndWithAnError() async {
@@ -192,7 +195,7 @@ import Testing
         transport.on("JiraAppUnread", page([], next: nil))
         transport.on("JiraAppMarkRead", 500, "")
         await model.markAllRead()
-        #expect(model.unreadCount == 1 && model.listError?.contains("모두 읽음") == true && model.canMarkAll)
+        #expect(model.unreadCount == 1 && model.listError?.text.contains("모두 읽음") == true && model.canMarkAll)
     }
 
     private func openWithThread() async {

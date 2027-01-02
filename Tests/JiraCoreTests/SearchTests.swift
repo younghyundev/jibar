@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import JiraCore
 
@@ -125,6 +126,44 @@ import Testing
         model.query = "zz-1"
         await model.search()
         #expect(model.hits == [] && model.searchError == nil)
+    }
+
+    @Test func aFailedSearchIsAskedAgain() async {
+        transport.on("/rest/api/3/search/jql", 503, "")
+        model.query = "가"
+        await model.search()
+        #expect(model.searchError?.text.contains("503") == true && model.searchError?.advice == "잠시 뒤 다시 시도하세요.")
+        transport.on("/rest/api/3/search/jql", 403, "")
+        let again = Task { await model.searchAgain() }
+        // It shows that it asks: the error is gone before the answer comes.
+        #expect(await waitUntil { model.isAwaitingHits || model.searchError?.advice == "볼 권한이 없습니다." })
+        await again.value
+        #expect(model.searchError?.advice == "볼 권한이 없습니다." && !model.isAwaitingHits)
+    }
+
+    @Test func anOlderSearchForTheSameChangesNothing() async {
+        let asked = Mutex(0), isFirst = Mutex(true)
+        transport.on("/rest/api/3/search/jql") { _ in
+            // The first one fails, after the last one has answered.
+            asked.withLock { $0 += 1 }
+            guard isFirst.withLock({ $0 }) else { return (200, #"{"issues":[]}"#) }
+            Thread.sleep(forTimeInterval: 0.3); return (503, "")
+        }
+        model.query = "가"
+        let first = Task { await model.search() }
+        #expect(await waitUntil { asked.withLock { $0 } > 0 })
+        isFirst.withLock { $0 = false }
+        model.query = "나"; await model.search()
+        model.query = "가"; await model.search()
+        #expect(model.hits == [] && model.searchError == nil)
+        await first.value
+        #expect(model.hits == [] && model.searchError == nil && !model.isAwaitingHits)
+    }
+
+    @Test(arguments: [(JiraError.unauthorized, "설정에서 다시 로그인하세요."), (.notFound, "지워졌거나 볼 권한이 없습니다."), (.rateLimited(retryAfter: 1), "잠시 뒤 다시 시도하세요."),
+                      (.badResponse, "잠시 뒤 다시 시도하세요."), (.network("끊김"), "인터넷 연결을 확인하세요."), (.api("안 됨"), "Jira가 요청을 거절했습니다. 안 됨")])
+    func eachErrorSaysWhatToDo(error: JiraError, advice: String) {
+        #expect(Trouble(error).advice == advice && Trouble(error).text == error.localizedDescription)
     }
 
     @Test func thePanelSearchesOnItsOwn() async {

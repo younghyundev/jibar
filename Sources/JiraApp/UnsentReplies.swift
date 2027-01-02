@@ -20,7 +20,7 @@ struct UnsentReplies: View {
     private func row(_ answer: Unsent) -> some View {
         let canResume = isFree == true && model.canResume(key)
         return VStack(alignment: .leading, spacing: 6) {
-            Label(answer.isUnconfirmed ? "올라갔는지 확인하지 못한 답글" : "알림에서 보내지 못한 답글", systemImage: "exclamationmark.triangle").foregroundStyle(.red).scaledFont(12)
+            Label(answer.isUnconfirmed ? "올라갔는지 확인하지 못한 답글" : "알림에서 보내지 못한 답글", systemImage: "exclamationmark.triangle").foregroundStyle(Color.late).scaledFont(12)
             if let reply = answer.reply {
                 HStack(spacing: 4) { Avatar(name: reply.author, url: reply.avatar); Text("\(reply.author)에게 답글") }.scaledFont(12).foregroundStyle(.secondary)
             }

@@ -262,6 +262,7 @@ final class Session {
     func reload() {
         refreshList()
         model.reloadIssue()
+        if !model.query.isEmpty { Task { await model.searchAgain() } }
     }
 
     /// Returns what went wrong, or nil. The one before stays when the new one is refused.

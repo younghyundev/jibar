@@ -153,7 +153,7 @@ public enum IssuePage {
     private static func links(_ groups: [LinkGroup], canLink: Bool, site: Site) -> String {
         let lines = groups.flatMap { group in group.issues.openFirst.enumerated().map { (group.name, $0.offset == 0 ? group.sign : nil, $0.element, canLink ? group.links[$0.element.key]?.first : nil) } }
         guard canLink || !lines.isEmpty else { return "" }
-        let name = localized("연결된 이슈"), add = HTML.escape(localized("티켓 연결"))
+        let name = localized("연결된 티켓"), add = HTML.escape(localized("티켓 연결"))
         let button = canLink ? "<a class=\"adder\" href=\"\(actionPrefix)link\" title=\"\(add)\" aria-label=\"\(add)\">\(plusIcon)</a>" : ""
         let heading = "<h2 class=\"list-name\">\(HTML.escape(name))\(lines.isEmpty ? "" : " <span>\(lines.count)</span>")\(button)</h2>"
         return lines.isEmpty ? heading : heading + list(lines, id: "link-list", classes: "linked", name: name, site: site)
@@ -287,6 +287,7 @@ public enum IssuePage {
         if (!title && !inner.length) return [];
         const section = document.createElement('div'), box = document.createElement('div');
         section.className = 'sec'; box.className = 'in'; box.append(...inner);
+        if (title && highest !== 'H2') title.setAttribute('aria-level', '2');
         section.append(...(title ? [title] : []), ...(inner.length ? [box] : []));
         return [section];
       }));
@@ -943,15 +944,17 @@ public enum IssuePage {
     .avatar { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--neutral); color: var(--subtle); font-size: 12px; line-height: 28px; text-align: center; } .replies .avatar { width: 24px; height: 24px; line-height: 24px; }
     .main header { display: flex; align-items: center; gap: 6px; height: 20px; white-space: nowrap; } header b { font-size: 13px; min-width: 3em; overflow: hidden; text-overflow: ellipsis; } header time { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } time { font-size: 12px; font-variant-numeric: tabular-nums; }
     .acts { flex: none; display: flex; gap: 2px; margin-left: 2px; opacity: 0; } .comment:hover .acts, .comment:focus-within .acts, .focus .acts { opacity: 1; }
-    .acts a { display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--subtle); } .acts a:hover { background: var(--neutral); text-decoration: none; }
+    .acts a { position: relative; display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--subtle); } .acts a:hover { background: var(--neutral); text-decoration: none; }
     @media (prefers-reduced-motion: no-preference) { .acts a { transition: background-color .2s ease-out, scale .15s cubic-bezier(.22, 1, .36, 1); } .acts a:hover { transition-duration: .12s, .15s; } .acts a:active { scale: .95; transition-duration: .12s, .08s; } }
     .main .body { display: flow-root; box-sizing: border-box; width: fit-content; max-width: 100%; margin-top: 4px; padding: 8px 12px; border-radius: 4px 14px 14px 14px; background: var(--bubble); }
     .main th { background: var(--neutral); } .finding ::selection { background: #ffd54a; color: #1f1f21; }
+    /* The pointer finds them a little beyond what is seen: they are small. */
+    .acts a::after { content: ""; position: absolute; inset: -2px 0; } .linked .drop::after { content: ""; position: absolute; inset: 0 -1px; }
     /* In a small window, or enlarged: the time goes below the name, and the reply's link keeps its icon only. */
     @media (max-width: 380px) {
         .main header { height: auto; flex-wrap: wrap; } .main header b { flex: 1 1 0; } .main header time { order: 1; flex: 1 0 100%; white-space: normal; }
         .main header .when { flex-basis: 100%; }
-        .acts a { font-size: 0; gap: 0; padding: 0 2px; } .replies { margin-left: 16px; }
+        .acts a { font-size: 0; gap: 0; padding: 0 4px; } .replies { margin-left: 16px; }
     }
     /* Text from Slack has its line breaks and indents inside it. */
     .lines { white-space: pre-wrap; }
@@ -963,7 +966,7 @@ public enum IssuePage {
     @media (max-width: 260px) { .when { flex-wrap: wrap; } }
     .sent-file { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: fit-content; max-width: 100%; margin-top: 6px; padding: 7px 10px; border-radius: 9px; font-size: 13px; line-height: 18px; box-shadow: inset 0 0 0 1px var(--border); } .sent-file, .sent-file:visited { color: var(--text); } .sent-file:hover { background: var(--neutral); text-decoration: none; }
     .sent-file .glyph { color: var(--subtle); } .sent-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sent-file small { flex: none; margin-left: 12px; font-size: 12px; color: var(--subtle); } .focus header + .sent-file { box-shadow: inset 0 0 0 1.5px var(--brand); }
-    .mine .body { background: var(--my-bubble); } @media (prefers-contrast: more) { .acts { opacity: 1; } .main .body { box-shadow: 0 0 0 1px var(--border); } } .main.main .body:is(.focus *) { box-shadow: 0 0 0 1.5px var(--brand); }
+    .mine .body { background: var(--my-bubble); --link: light-dark(#1558bc, #669df1); } @media (prefers-contrast: more) { .acts { opacity: 1; } .main .body { box-shadow: 0 0 0 1px var(--border); } } .main.main .body:is(.focus *) { box-shadow: 0 0 0 1.5px var(--brand); }
     .main:has(table, pre, figure, details, .columns, .panel, .files, .file, img:not(.icon)) { flex: 1; max-width: 100%; } .main .body:has(table, pre, figure, details, .columns, .panel, .files, .file, img:not(.icon)) { width: auto; }
     """
 }

@@ -17,7 +17,7 @@ public final class AppModel {
         public var reactors: [String: [Reactor]] = [:]
         /// Of the issues below and those linked, by key. Lacks those it can't be found out of.
         public var assignees: [String: Assigned] = [:]
-        public var error: String?
+        public var error: Trouble?
         public var isLoading = true
     }
 
@@ -37,7 +37,7 @@ public final class AppModel {
     public private(set) var notices: [Notice] = []
     public private(set) var usesFallback = false
     public private(set) var hasMoreUnread = false
-    public private(set) var listError: String?
+    public private(set) var listError: Trouble?
     /// Whether a list has come at all since the login: an empty one means nothing before that.
     public private(set) var hasLooked = false
     public private(set) var selectedID: Notice.ID?
@@ -54,7 +54,7 @@ public final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults?
     /// My issues that aren't done. Nil before the first look.
     public private(set) var work: [Hit]?
-    public private(set) var workError: String?
+    public private(set) var workError: Trouble?
     /// What the issues of the inbox are like, by key, as far as it was looked up.
     private(set) var issues: [String: Hit] = [:]
     /// The one that is open is known best.
@@ -82,7 +82,7 @@ public final class AppModel {
     public var query = ""
     /// Nil while nothing was searched for.
     public private(set) var hits: [Hit]?
-    public private(set) var searchError: String?
+    public private(set) var searchError: Trouble?
     /// The query that `hits` or `searchError` answers.
     private var answered = ""
     /// The query has changed since, so what is there answers another one.
@@ -122,6 +122,8 @@ public final class AppModel {
     @ObservationIgnored private var pendingRead: [Notice.ID] = []
     @ObservationIgnored private var projects: [String]?
     @ObservationIgnored private var running: (text: String, session: Int, task: Task<Void, Never>)?
+    /// Counts the searches: only the last one's answer is shown, also where an older one asked for the same.
+    @ObservationIgnored private var searches = 0
     public private(set) var isRefreshing = false
     /// Look once more after the look that is under way.
     @ObservationIgnored private var isBehind = false
@@ -260,7 +262,7 @@ public final class AppModel {
         func isFree() -> Bool { edits.isEmpty && sending.isEmpty && deleting.isEmpty && linking == 0 && !isWritingTitle && open?.isLoading == false }
         guard phase == .ready, quietUntil <= .now, isFree(), Date.now.timeIntervalSince(issueLook) > Self.shortest / 2, isIssueInSight() else { return }
         // What couldn't be read is asked for in full.
-        guard open?.error == nil, let client, let link = open?.link, let issue = open?.issue, let comments = open?.comments else { return reloadIssue() }
+        guard open?.error == nil, let client, let link = open?.link, let issue = open?.issue, let comments = open?.comments else { return reloadIssue(isAsked: false) }
         let look = Date.now, session = session, ask = ask()
         issueLook = look
         do {
@@ -314,19 +316,31 @@ public final class AppModel {
         } catch JiraError.unauthorized {
             guard session == self.session else { return nil }
             phase = .needsLogin
-            listError = JiraError.unauthorized.localizedDescription
+            listError = Trouble(JiraError.unauthorized)
             return nil
         } catch JiraError.rateLimited(let wait) {
             guard session == self.session else { return nil }
             quietUntil = Date.now.addingTimeInterval(wait)
-            listError = JiraError.rateLimited(retryAfter: wait).localizedDescription
+            listError = Trouble(JiraError.rateLimited(retryAfter: wait))
             return max(wait, interval)
         } catch is CancellationError {
         } catch {
             guard session == self.session else { return nil }
-            listError = error.localizedDescription
+            listError = Trouble(error)
         }
         return interval
+    }
+
+    /// For whoever sees only that a list could not be read: it shows that it is asked again.
+    public func refreshAgain() async {
+        // Not while Jira wants silence: then nothing is asked, and the error still says so.
+        if !hasLooked, !isRefreshing, quietUntil <= .now { listError = nil }
+        await refresh()
+    }
+
+    public func refreshWorkAgain() async {
+        if work == nil { workError = nil }
+        await refreshWork()
     }
 
     /// For someone who comes to look at the lists, which may be as old as `interval`. Comes back once the inbox
@@ -478,7 +492,7 @@ public final class AppModel {
         repeat {
             looksAgain = false
             let quiet = quietUntil.timeIntervalSinceNow
-            guard quiet <= 0 else { workError = JiraError.rateLimited(retryAfter: quiet).localizedDescription; return }
+            guard quiet <= 0 else { workError = Trouble(JiraError.rateLimited(retryAfter: quiet)); return }
             do {
                 let found = try await client.myWork()
                 guard session == self.session else { return }
@@ -487,7 +501,7 @@ public final class AppModel {
             } catch {
                 guard session == self.session else { return }
                 if case JiraError.rateLimited(let wait) = error { quietUntil = Date.now.addingTimeInterval(wait) }
-                workError = error.localizedDescription
+                workError = Trouble(error)
             }
         } while looksAgain
     }
@@ -628,7 +642,7 @@ public final class AppModel {
         } catch {
             guard session == self.session else { return }
             setRead(false, Set(left))
-            listError = localized("읽음으로 바꾸지 못했습니다. \(error.localizedDescription)")
+            listError = Trouble(localized("읽음으로 바꾸지 못했습니다. \(error.localizedDescription)"))
         }
     }
 
@@ -676,7 +690,7 @@ public final class AppModel {
             failure = error
         }
         await refresh()
-        if session == self.session, let failure { listError = localized("모두 읽음으로 바꾸지 못했습니다. \(failure.localizedDescription)") }
+        if session == self.session, let failure { listError = Trouble(localized("모두 읽음으로 바꾸지 못했습니다. \(failure.localizedDescription)")) }
     }
 
     private func setRead(_ isRead: Bool, _ ids: Set<Notice.ID>) {
@@ -737,10 +751,13 @@ public final class AppModel {
         if open?.isLoading == true { await withCheckedContinuation { commentWaiters.append($0) } }
     }
 
-    public func reloadIssue() {
+    /// `isAsked`: by someone who waits for it, not by itself.
+    public func reloadIssue(isAsked: Bool = true) {
         loading?.cancel(); reacting?.cancel(); assigning?.cancel()
         guard let link = open?.link, let client else { return }
         open?.isLoading = true; issueLook = .now; reading += 1
+        // Where only the error stands, it gives way to what shows that this is asked again.
+        if isAsked, open?.issue == nil || open?.comments == nil { open?.error = nil }
         let turn = reading
         loading = Task {
             @MainActor func isCurrent() -> Bool { !Task.isCancelled && open?.link == link }
@@ -771,7 +788,7 @@ public final class AppModel {
                 } catch { failure = failure ?? error }
             }
             guard isCurrent() else { return }
-            open?.error = failure?.localizedDescription; open?.isLoading = false
+            open?.error = failure.map(Trouble.init); open?.isLoading = false
             if let failure { wait(asAskedIn: failure) }
             showReactors(on: link); showAssignees(on: link); lookUpPeople(); lookAtVersions()
         }
@@ -1045,18 +1062,26 @@ public final class AppModel {
     public func search() async {
         let text = query, session = session
         if let running, running.text == text, running.session == session { return await running.task.value }
-        let task = Task { await look(for: text, session: session) }
+        searches += 1
+        let turn = searches, task = Task { await look(for: text, session: session, turn: turn) }
         running = (text, session, task)
         await task.value
         if running?.task == task { running = nil }
     }
 
-    private func look(for text: String, session: Int) async {
+    /// Asks the same again, and shows that it does.
+    public func searchAgain() async {
+        guard !isAwaitingHits, searchError != nil else { return await search() }
+        searchError = nil; answered = ""
+        await search()
+    }
+
+    private func look(for text: String, session: Int, turn: Int) async {
         guard client != nil, !text.allSatisfy(\.isWhitespace) else {
             hits = nil; searchError = nil; answered = text
             return
         }
-        func isCurrent() -> Bool { text == query && session == self.session }
+        func isCurrent() -> Bool { text == query && session == self.session && turn == searches }
         do {
             let found = try await find(text)
             guard isCurrent() else { return }
@@ -1064,7 +1089,7 @@ public final class AppModel {
         } catch is CancellationError {
         } catch {
             guard isCurrent() else { return }
-            hits = nil; searchError = error.localizedDescription; answered = text
+            hits = nil; searchError = Trouble(error); answered = text
         }
     }
 
